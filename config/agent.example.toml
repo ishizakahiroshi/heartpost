@@ -43,9 +43,11 @@ log_file = "/home/<user>/heartpost/var/agent.log"
 # Home directories on shared hosting are small; the monitoring tool must not be
 # what fills the disk.
 log_max_bytes = 5242880
-# Whole-run budget. Must stay well under the cron interval so two runs never
-# overlap. If a run does overrun, the next one exits on the lock rather than
-# collecting twice.
+# Collection budget. Collectors still running when it ends are reported as
+# errors and the report is sent anyway; sending adds up to
+# http_timeout_sec x (retry_count + 1). The total must stay well under the cron
+# interval so two runs never overlap. If a run does overrun, the next one exits
+# on the lock rather than collecting twice.
 timeout_sec = 30
 
 [collectors.jobs]

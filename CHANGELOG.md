@@ -21,6 +21,10 @@ All notable changes to this project are documented in this file.
 - `honeypotserver`: method, path, query and kept header values are cut to 4 KiB before
   the event is written (marked `truncated`). The dedupe key and trigger still use the
   full values.
+- `agent`: `Options.Timeout` (`runtime.timeout_sec`) now bounds only the collection of
+  each cycle. A collection that runs past it still sends its report (late collectors are
+  reported as `_error`), and in `Intervals` mode the runner no longer stops silently once
+  `Timeout` has passed. Sending is bounded by each target's timeout and retry count.
 
 ## [0.3.4] - 2026-11-24
 

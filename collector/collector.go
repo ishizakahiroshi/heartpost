@@ -40,9 +40,10 @@ func RunWithTimeout(timeout time.Duration, name string, args ...string) ([]byte,
 	return exec.CommandContext(ctx, name, args...).Output()
 }
 
-// shutdownCh は rental Agent のシャットダウン（ctx.Done()）を collector の待機処理へ伝える。
-// rental は one-shot だが Runtime.TimeoutSec で全体に ctx タイムアウトが張られるため、
+// shutdownCh は agent の実行の取り消し（Run の ctx.Done()）を collector の待機処理へ伝える。
 // cpu collector の 1 秒サンプリング待ちを中断可能にする（C1: blocking-sleep-ignores-shutdown）。
+// Runtime.TimeoutSec は 1 周の収集にだけかかり、このチャネルには載らない（プロセス共通の
+// 変数なので、Intervals の並行する周ごとに付け替えない）。
 var shutdownCh <-chan struct{}
 
 // SetShutdownCh は rental main から shutdown シグナル（ctx.Done()）を登録する。

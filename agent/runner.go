@@ -138,12 +138,11 @@ func (r *Runner) Run(parent context.Context) error {
 	if err != nil {
 		return err
 	}
-	// As in the existing one-shot commands, collection timeout begins after verification.
-	if r.opts.Timeout > 0 {
-		var timeoutCancel context.CancelFunc
-		ctx, timeoutCancel = context.WithTimeout(ctx, r.opts.Timeout)
-		defer timeoutCancel()
-	}
+	// Timeout bounds the collection of each cycle (see cycle), not the run: sending
+	// uses this run context so a slow collection still delivers its report, and
+	// Intervals mode keeps running past Timeout. The legacy collectors' shutdown
+	// channel follows the run context; it is process-wide, so it is not swapped
+	// per cycle while Intervals workers run concurrently.
 	collector.SetShutdownCh(ctx.Done())
 	location := r.opts.Location
 	if location == nil {
@@ -237,7 +236,13 @@ func (r *Runner) Run(parent context.Context) error {
 }
 
 func (r *Runner) cycle(ctx context.Context, tasks []Task) error {
-	values, err := r.collect(ctx, tasks)
+	collectCtx := ctx
+	if r.opts.Timeout > 0 {
+		var cancel context.CancelFunc
+		collectCtx, cancel = context.WithTimeout(ctx, r.opts.Timeout)
+		defer cancel()
+	}
+	values, err := r.collect(collectCtx, tasks)
 	if err != nil {
 		if r.opts.CancelPolicy == DropCanceled {
 			return nil
