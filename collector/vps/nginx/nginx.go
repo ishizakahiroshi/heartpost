@@ -19,6 +19,7 @@ import (
 	"github.com/ishizakahiroshi/heartpost/collector"
 	"github.com/ishizakahiroshi/heartpost/collector/vps"
 	"github.com/ishizakahiroshi/heartpost/httpoutcome"
+	"github.com/ishizakahiroshi/heartpost/internal/eventcap"
 )
 
 type Collector struct{}
@@ -38,12 +39,18 @@ type NginxEvent struct {
 	RespMs  int    `json:"resp_ms"`
 	// RequestID は行末の "op=<hex32>"（X-HTTP-Operation-ID）。小文字 hex32 のときだけ入る。
 	RequestID string `json:"request_id,omitempty"`
+	// Truncated は報告に載せるときに訪問者が決める文字列を eventcap.FieldBytes で
+	// 切ったとき true。nginx.jsonl には切る前の値を残す（重複判定のキーを変えないため）。
+	Truncated bool `json:"truncated,omitempty"`
 }
 
 type CollectResult struct {
 	NewEvents int          `json:"new_events"`
 	JsonlPath string       `json:"jsonl_path"`
 	Events    []NginxEvent `json:"events,omitempty"`
+	// EventsDropped は大きさの予算（eventcap.EventsJSONBytes）を超えたため
+	// 報告に載せなかった古い新規イベントの件数。nginx.jsonl には残る。
+	EventsDropped int `json:"events_dropped,omitempty"`
 }
 
 // 実機フォーマット:
@@ -72,11 +79,30 @@ func (c *Collector) Collect(cfg vps.Config) (interface{}, error) {
 		return nil, fmt.Errorf("parse nginx access.log: %w", err)
 	}
 
+	newEvents := len(events)
+	capped := make([]NginxEvent, len(events))
+	for i, ev := range events {
+		capped[i] = capEvent(ev)
+	}
+	capped, dropped := eventcap.Newest(capped, eventcap.EventsJSONBytes)
+
 	return &CollectResult{
-		NewEvents: len(events),
-		JsonlPath: jsonlPath,
-		Events:    events,
+		NewEvents:     newEvents,
+		JsonlPath:     jsonlPath,
+		Events:        capped,
+		EventsDropped: dropped,
 	}, nil
+}
+
+// capEvent は報告に載せる値だけを切る。訪問者が決められる長い UA やパスで
+// 報告が monitor の上限を超えないようにするため。
+func capEvent(ev NginxEvent) NginxEvent {
+	for _, field := range []*string{&ev.IP, &ev.Method, &ev.Path, &ev.UA, &ev.Referer} {
+		var cut bool
+		*field, cut = eventcap.Truncate(*field, eventcap.FieldBytes)
+		ev.Truncated = ev.Truncated || cut
+	}
+	return ev
 }
 
 func seenKey(ev NginxEvent) string {

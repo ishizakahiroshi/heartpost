@@ -17,6 +17,7 @@ import (
 
 	"github.com/ishizakahiroshi/heartpost/collector"
 	"github.com/ishizakahiroshi/heartpost/collector/vps"
+	"github.com/ishizakahiroshi/heartpost/internal/eventcap"
 )
 
 type Collector struct{}
@@ -31,6 +32,9 @@ type SSHEvent struct {
 	IP     string `json:"ip"`
 	Port   string `json:"port"`
 	Method string `json:"method"`
+	// Truncated は報告に載せるときに接続元が決める文字列を eventcap.FieldBytes で
+	// 切ったとき true。ssh.jsonl には切る前の値を残す（重複判定のキーを変えないため）。
+	Truncated bool `json:"truncated,omitempty"`
 }
 
 // CollectResult は Monitor へ送るサマリー
@@ -38,6 +42,9 @@ type CollectResult struct {
 	NewEvents int        `json:"new_events"`
 	JsonlPath string     `json:"jsonl_path"`
 	Events    []SSHEvent `json:"events,omitempty"`
+	// EventsDropped は大きさの予算（eventcap.EventsJSONBytes）を超えたため
+	// 報告に載せなかった古い新規イベントの件数。ssh.jsonl には残る。
+	EventsDropped int `json:"events_dropped,omitempty"`
 }
 
 var (
@@ -74,11 +81,30 @@ func (c *Collector) Collect(cfg vps.Config) (interface{}, error) {
 		return nil, fmt.Errorf("parse auth.log: %w", err)
 	}
 
+	newEvents := len(events)
+	capped := make([]SSHEvent, len(events))
+	for i, ev := range events {
+		capped[i] = capEvent(ev)
+	}
+	capped, dropped := eventcap.Newest(capped, eventcap.EventsJSONBytes)
+
 	return &CollectResult{
-		NewEvents: len(events),
-		JsonlPath: jsonlPath,
-		Events:    events,
+		NewEvents:     newEvents,
+		JsonlPath:     jsonlPath,
+		Events:        capped,
+		EventsDropped: dropped,
 	}, nil
+}
+
+// capEvent は報告に載せる値だけを切る。接続元が決められる長い利用者名などで
+// 報告が monitor の上限を超えないようにするため。
+func capEvent(ev SSHEvent) SSHEvent {
+	for _, field := range []*string{&ev.User, &ev.IP, &ev.Port, &ev.Method} {
+		var cut bool
+		*field, cut = eventcap.Truncate(*field, eventcap.FieldBytes)
+		ev.Truncated = ev.Truncated || cut
+	}
+	return ev
 }
 
 func seenKey(ev SSHEvent) string {

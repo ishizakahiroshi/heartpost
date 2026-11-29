@@ -2,6 +2,18 @@
 
 All notable changes to this project are documented in this file.
 
+## [Unreleased]
+
+### Fixed
+
+- `apache_log`, `nginx`, `ssh`: strings taken from log lines (path, User-Agent, referer,
+  user name and similar) are cut to 1 KiB in the report and marked `truncated`, and each
+  collector keeps its newest events within 256 KiB of JSON; the number left out is
+  reported as `events_dropped`. The local `nginx.jsonl` / `ssh.jsonl` keep the full lines.
+- `agent`: a report larger than the monitor's default 1 MiB limit is re-encoded without
+  log events (and, if still too large, with the largest collectors replaced by an
+  `_error` object) so that the liveness report is still delivered.
+
 ## [0.3.4] - 2026-11-24
 
 ### Added

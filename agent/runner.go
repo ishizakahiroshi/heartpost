@@ -244,7 +244,7 @@ func (r *Runner) cycle(ctx context.Context, tasks []Task) error {
 		}
 		return err
 	}
-	body, err := r.encode(values)
+	body, err := r.encodeWithinLimit(values)
 	if err != nil {
 		return err
 	}
