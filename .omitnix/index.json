@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "generated": {
-    "commit": "eeba2f197ed7f06693af118ab2f370bd6a20edd6",
+    "commit": "3a4d5173180bccae74672e69f0ec95eeee326965",
     "dirty": true,
     "tool": "omitnix 0.1.4",
     "partial": false,
@@ -138,8 +138,8 @@
     "discovery_note": ""
   },
   "coverage": {
-    "discovered": 193,
-    "analyzed": 167,
+    "discovered": 195,
+    "analyzed": 169,
     "unresolved": 0,
     "unknown": 0,
     "unclaimed": 26,
@@ -3834,6 +3834,35 @@
       "unresolved": []
     },
     {
+      "path": "core/receiver/configured_agents_test.go",
+      "adapter": "go",
+      "status": "analyzed",
+      "fields": {
+        "summary": {
+          "state": "none_observed",
+          "value": null
+        },
+        "authentication": {
+          "state": "not_configured"
+        },
+        "authorization": {
+          "state": "not_configured"
+        },
+        "reads": {
+          "state": "none_observed",
+          "value": []
+        },
+        "writes": {
+          "state": "none_observed",
+          "value": []
+        },
+        "screen_to_api": {
+          "state": "out_of_scope"
+        }
+      },
+      "unresolved": []
+    },
+    {
       "path": "core/receiver/handler.go",
       "adapter": "go",
       "status": "analyzed",
@@ -3922,6 +3951,35 @@
     },
     {
       "path": "core/receiver/liveness_test.go",
+      "adapter": "go",
+      "status": "analyzed",
+      "fields": {
+        "summary": {
+          "state": "none_observed",
+          "value": null
+        },
+        "authentication": {
+          "state": "not_configured"
+        },
+        "authorization": {
+          "state": "not_configured"
+        },
+        "reads": {
+          "state": "none_observed",
+          "value": []
+        },
+        "writes": {
+          "state": "none_observed",
+          "value": []
+        },
+        "screen_to_api": {
+          "state": "out_of_scope"
+        }
+      },
+      "unresolved": []
+    },
+    {
+      "path": "core/receiver/retention_boundary_test.go",
       "adapter": "go",
       "status": "analyzed",
       "fields": {

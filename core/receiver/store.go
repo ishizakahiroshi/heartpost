@@ -88,10 +88,18 @@ type AgentState struct {
 	DownSince time.Time `json:"down_since,omitempty"`
 	// Notified はどちらの遷移まで通知したか。再通知を防ぐために永続化する。
 	Notified NotifyState `json:"notified"`
+
+	// ConfiguredLabel は monitor の設定（[agents.<id>] label）の表示名。
+	// 設定から毎回入れる値なので state.json には書かない。
+	ConfiguredLabel string `json:"-"`
 }
 
-// Label は画面と通知に出す表示名を返す。label → hostname → agent_id の順に落とす。
+// Label は画面と通知に出す表示名を返す。
+// 設定の label → 報告の label → hostname → agent_id の順に落とす。
 func (s AgentState) Label() string {
+	if v := strings.TrimSpace(s.ConfiguredLabel); v != "" {
+		return v
+	}
 	if v := strings.TrimSpace(s.AgentLabel); v != "" {
 		return v
 	}
@@ -108,6 +116,9 @@ type Store struct {
 	dir           string
 	retentionDays int
 	states        map[string]*AgentState
+	// configured は SetConfiguredAgents で受けた agent_id → 設定の表示名。
+	// nil なら設定を受けていない（全 agent を扱う）。永続化しない。
+	configured map[string]string
 }
 
 // NewStore は dir 配下に保存する Store を作る。既存の state.json があれば読み込む。
@@ -211,13 +222,38 @@ func (s *Store) Append(rec Record, now time.Time) error {
 	return nil
 }
 
+// SetConfiguredAgents は monitor の設定にある agent（agent_id → 設定の表示名。無ければ空）を伝える。
+//
+// 設定に無い agent（agent_keys から外して廃止したもの）は、States に出さない。
+// そのため死活判定にも一覧にも出ず、欠報の通知も飛ばない。state.json の記録は消さないので、
+// 鍵を戻せば元の状態で戻る。設定の表示名は、agent が報告する label より優先する。
+// 呼ばなければ、これまでどおり保存された全 agent を扱う。
+func (s *Store) SetConfiguredAgents(agents map[string]string) {
+	configured := make(map[string]string, len(agents))
+	for id, label := range agents {
+		configured[id] = label
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.configured = configured
+}
+
 // States は agent の状態のスナップショットを返す（呼び出し側が書き換えても影響しない）。
+// SetConfiguredAgents を呼んでいれば、設定にある agent だけを返す。
 func (s *Store) States() []AgentState {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := make([]AgentState, 0, len(s.states))
-	for _, st := range s.states {
-		out = append(out, *st)
+	for id, st := range s.states {
+		snapshot := *st
+		if s.configured != nil {
+			label, ok := s.configured[id]
+			if !ok {
+				continue
+			}
+			snapshot.ConfiguredLabel = label
+		}
+		out = append(out, snapshot)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].AgentID < out[j].AgentID })
 	return out
@@ -316,7 +352,9 @@ func (s *Store) cleanupLocked(now time.Time) {
 		if !ok {
 			continue
 		}
-		if day.Before(cutoff) {
+		// ファイルは UTC の 1 日分を持つ。最後の記録の時刻（翌日 0 時の手前）まで
+		// 保持期間を過ぎたときだけ消す。開始時刻で比べると、期間内の記録を最大ほぼ 1 日早く消す。
+		if !day.AddDate(0, 0, 1).After(cutoff) {
 			p, err := safeJoin(s.reportsDir(), e.Name())
 			if err != nil {
 				continue

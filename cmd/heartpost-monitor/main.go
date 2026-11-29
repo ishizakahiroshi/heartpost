@@ -61,11 +61,16 @@ func run(configPath string) error {
 	}
 	// 設定に載っている agent は、まだ 1 通も受け取っていなくても一覧へ出す。
 	// 「設定したのに一度も届いていない」が画面から消えないようにする。
+	configured := make(map[string]string, len(cfg.AgentKeys))
 	for id := range cfg.AgentKeys {
 		if err := store.EnsureAgent(id, cfg.AgentLabels[id]); err != nil {
 			return err
 		}
+		configured[id] = cfg.AgentLabels[id]
 	}
+	// agent_keys から外した agent は state.json に残っても欠報の判定と一覧から外し、
+	// [agents.<id>] label は agent が報告する label より優先する。
+	store.SetConfiguredAgents(configured)
 
 	handler, err := receiver.NewHandler(store, receiver.Config{
 		AgentKeys:         cfg.AgentKeys,

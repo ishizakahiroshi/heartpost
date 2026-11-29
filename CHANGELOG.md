@@ -39,6 +39,13 @@ All notable changes to this project are documented in this file.
   so lines already sent are not sent again right after rotation. With the new
   `CountDuplicates` option (used by `nginx` and `ssh`), lines that share a key — separate
   attempts from one address in the same second — are counted instead of collapsed into one.
+- `heartpost-monitor`: an agent removed from `[agent_keys]` is no longer checked, notified
+  as down or counted in the list after a restart. Its saved state stays in `state.json`, so
+  putting the key back restores it. New API: `receiver.Store.SetConfiguredAgents`.
+- `heartpost-monitor`: `[agents.<id>] label` now takes precedence over the label the agent
+  reports, in the list and in notifications.
+- `heartpost-monitor`: retention keeps a daily report file until its whole UTC day is older
+  than `retention_days`, instead of removing it up to almost a day early.
 
 ## [0.3.4] - 2026-11-24
 
