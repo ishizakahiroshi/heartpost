@@ -3,6 +3,7 @@ package notify
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -61,6 +62,62 @@ func TestWebhookNonSuccessStatusIsError(t *testing.T) {
 	wh := NewWebhook(srv.URL, 5*time.Second)
 	if err := wh.Notify(context.Background(), Event{Kind: KindDown, AgentID: "web-01"}); err == nil {
 		t.Fatal("500 response should be an error")
+	}
+}
+
+// webhook の URL はパスやクエリに秘密のトークンを持つことがある。送れなかったときの
+// エラー文はログへ繰り返し書かれるので、scheme と host 以外を出してはいけない。
+func TestWebhookTransportErrorDoesNotLeakURLSecrets(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	base := srv.URL
+	srv.Close() // 以後の接続は拒否される
+
+	wh := NewWebhook(base+"/hooks/synthetic-path-token?token=synthetic-query-token", 2*time.Second)
+	err := wh.Notify(context.Background(), Event{Kind: KindDown, AgentID: "web-01"})
+	if err == nil {
+		t.Fatal("closed server should be an error")
+	}
+	msg := err.Error()
+	for _, secret := range []string{"synthetic-path-token", "synthetic-query-token", "/hooks/"} {
+		if strings.Contains(msg, secret) {
+			t.Fatalf("error leaks %q: %s", secret, msg)
+		}
+	}
+	if !strings.Contains(msg, strings.TrimPrefix(base, "http://")) {
+		t.Errorf("error should still name the host: %s", msg)
+	}
+}
+
+func TestWebhookInvalidURLErrorDoesNotLeakURL(t *testing.T) {
+	wh := NewWebhook("http://example.invalid/synthetic-path-token\x7f", time.Second)
+	err := wh.Notify(context.Background(), Event{Kind: KindDown, AgentID: "web-01"})
+	if err == nil {
+		t.Fatal("invalid url should be an error")
+	}
+	if strings.Contains(err.Error(), "synthetic-path-token") {
+		t.Fatalf("error leaks the url: %s", err)
+	}
+}
+
+func TestWebhookTimeoutErrorKeepsTimeoutSemantics(t *testing.T) {
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		<-release
+	}))
+	defer srv.Close()
+	defer close(release)
+
+	wh := NewWebhook(srv.URL+"/hooks/synthetic-path-token", 50*time.Millisecond)
+	err := wh.Notify(context.Background(), Event{Kind: KindDown, AgentID: "web-01"})
+	if err == nil {
+		t.Fatal("timeout should be an error")
+	}
+	if strings.Contains(err.Error(), "synthetic-path-token") {
+		t.Fatalf("error leaks the url: %s", err)
+	}
+	var te interface{ Timeout() bool }
+	if !errors.As(err, &te) || !te.Timeout() {
+		t.Errorf("timeout should stay detectable: %v", err)
 	}
 }
 

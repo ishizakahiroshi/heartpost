@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "generated": {
-    "commit": "d85ccfbf9e662e12d7769685800699eac83b05bf",
+    "commit": "fc601768992ccbbd19d0fd8650d5095dae7769bd",
     "dirty": true,
     "tool": "omitnix 0.1.4",
     "partial": false,
@@ -138,8 +138,8 @@
     "discovery_note": ""
   },
   "coverage": {
-    "discovered": 187,
-    "analyzed": 161,
+    "discovered": 188,
+    "analyzed": 162,
     "unresolved": 0,
     "unknown": 0,
     "unclaimed": 26,
@@ -532,6 +532,35 @@
     },
     {
       "path": "agent/logger.go",
+      "adapter": "go",
+      "status": "analyzed",
+      "fields": {
+        "summary": {
+          "state": "none_observed",
+          "value": null
+        },
+        "authentication": {
+          "state": "not_configured"
+        },
+        "authorization": {
+          "state": "not_configured"
+        },
+        "reads": {
+          "state": "none_observed",
+          "value": []
+        },
+        "writes": {
+          "state": "none_observed",
+          "value": []
+        },
+        "screen_to_api": {
+          "state": "out_of_scope"
+        }
+      },
+      "unresolved": []
+    },
+    {
+      "path": "agent/logger_test.go",
       "adapter": "go",
       "status": "analyzed",
       "fields": {

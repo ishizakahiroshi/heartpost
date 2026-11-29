@@ -25,6 +25,11 @@ All notable changes to this project are documented in this file.
   each cycle. A collection that runs past it still sends its report (late collectors are
   reported as `_error`), and in `Intervals` mode the runner no longer stops silently once
   `Timeout` has passed. Sending is bounded by each target's timeout and retry count.
+- `notify`: a webhook that cannot be reached is reported with only its scheme and host;
+  the path and query of `webhook_url` (which may carry a token) no longer appear in the
+  monitor log. An unparsable URL gives a fixed message.
+- `agent`: the log file is created with mode 0600, and an existing log file with wider
+  permissions is narrowed to 0600 when opened. `install-agent.sh` also sets `var` to 700.
 
 ## [0.3.4] - 2026-11-24
 
