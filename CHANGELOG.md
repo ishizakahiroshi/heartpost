@@ -30,6 +30,15 @@ All notable changes to this project are documented in this file.
   monitor log. An unparsable URL gives a fixed message.
 - `agent`: the log file is created with mode 0600, and an existing log file with wider
   permissions is narrowed to 0600 when opened. `install-agent.sh` also sets `var` to 700.
+- `nginx`, `ssh`, `http_outcome`, `fail2ban`: inside `agent.Runner.Run`, new log events are
+  recorded in the local JSONL only after the report reached at least one target. A failed
+  delivery or a dry run no longer marks them as sent, so they are reported on the next run.
+  Calling a collector directly (outside `Run`) records at once, as before. New API:
+  `collector.Committer`, `JSONLLogCollector.NewBatch` / `Batch`, `SetDeferJSONLCommit`.
+- `collector.JSONLLogCollector`: the duplicate check also reads the rotated `<jsonl>.1`,
+  so lines already sent are not sent again right after rotation. With the new
+  `CountDuplicates` option (used by `nginx` and `ssh`), lines that share a key — separate
+  attempts from one address in the same second — are counted instead of collapsed into one.
 
 ## [0.3.4] - 2026-11-24
 

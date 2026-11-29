@@ -48,6 +48,8 @@ type CollectResult struct {
 	JsonlPath string        `json:"jsonl_path"`
 	Skipped   []SkippedFile `json:"skipped,omitempty"`
 	Events    []hp.Receipt  `json:"events,omitempty"`
+
+	commit func() error
 }
 
 func (c *Collector) logf(format string, args ...any) {
@@ -104,6 +106,8 @@ func (c *Collector) Collect(cfg vps.Config) (interface{}, error) {
 		owners = append(owners, uid)
 	}
 
+	// 全ファイルで重複判定の記憶を共有し、http_outcome.jsonl への記録は最後に 1 回だけ行う。
+	batch := tmpl.NewBatch()
 	for _, p := range cfg.Paths.HTTPOutcomeLogs {
 		if ownersErr {
 			// An owner list that cannot be resolved is a configuration error;
@@ -128,7 +132,7 @@ func (c *Collector) Collect(cfg vps.Config) (interface{}, error) {
 			res.Skipped = append(res.Skipped, SkippedFile{Path: p, Reason: reason})
 			continue
 		}
-		events, err := tmpl.Run(p, maxLines)
+		events, err := batch.Read(p, maxLines)
 		if err != nil {
 			c.logf("http_outcome: skip %s: read failed: %v", p, err)
 			res.Skipped = append(res.Skipped, SkippedFile{Path: p, Reason: "read failed"})
@@ -136,9 +140,27 @@ func (c *Collector) Collect(cfg vps.Config) (interface{}, error) {
 		}
 		res.Events = append(res.Events, events...)
 	}
+	commit, err := batch.Settle()
+	if err != nil {
+		return nil, fmt.Errorf("record http_outcome.jsonl: %w", err)
+	}
+	res.commit = commit
 	res.NewEvents = len(res.Events)
 	res.Dropped = dropped
 	return res, nil
+}
+
+var _ collector.Committer = (*CollectResult)(nil)
+
+// Commit records receipts in http_outcome.jsonl when recording was deferred
+// until the report was delivered (collector.Committer). Otherwise it does nothing.
+func (r *CollectResult) Commit() error {
+	if r == nil || r.commit == nil {
+		return nil
+	}
+	commit := r.commit
+	r.commit = nil
+	return commit()
 }
 
 // resolveOwner turns a user name or a numeric uid into a uid.

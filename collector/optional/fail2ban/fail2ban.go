@@ -42,6 +42,8 @@ type CollectResult struct {
 	Events    []F2BEvent `json:"events,omitempty"`
 	Active    int        `json:"active,omitempty"`
 	Jails     []JailInfo `json:"jails,omitempty"`
+
+	commit func() error
 }
 
 type JailInfo struct {
@@ -85,9 +87,14 @@ func (c *Collector) Collect(cfg collector.Config) (interface{}, error) {
 		SeenKey:   seenKey,
 	}
 
-	events, err := tmpl.Run(cfg.Paths.Fail2banLog, cfg.Rules.Fail2banLogLines)
+	batch := tmpl.NewBatch()
+	events, err := batch.Read(cfg.Paths.Fail2banLog, cfg.Rules.Fail2banLogLines)
 	if err != nil {
 		return nil, fmt.Errorf("parse fail2ban.log: %w", err)
+	}
+	commit, err := batch.Settle()
+	if err != nil {
+		return nil, fmt.Errorf("record fail2ban.jsonl: %w", err)
 	}
 
 	jails := collectJailSnapshots()
@@ -98,7 +105,21 @@ func (c *Collector) Collect(cfg collector.Config) (interface{}, error) {
 		Events:    events,
 		Active:    activeJailsBanCount(jails),
 		Jails:     jails,
+		commit:    commit,
 	}, nil
+}
+
+var _ sharedcollector.Committer = (*CollectResult)(nil)
+
+// Commit は、送信の後まで延ばした fail2ban.jsonl への記録を確定する（Committer）。
+// 延ばしていなければ何もしない。
+func (r *CollectResult) Commit() error {
+	if r == nil || r.commit == nil {
+		return nil
+	}
+	commit := r.commit
+	r.commit = nil
+	return commit()
 }
 
 func activeJailsBanCount(jails []JailInfo) int {

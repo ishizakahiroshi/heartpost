@@ -45,6 +45,8 @@ type CollectResult struct {
 	// EventsDropped は大きさの予算（eventcap.EventsJSONBytes）を超えたため
 	// 報告に載せなかった古い新規イベントの件数。ssh.jsonl には残る。
 	EventsDropped int `json:"events_dropped,omitempty"`
+
+	commit func() error
 }
 
 var (
@@ -74,11 +76,18 @@ func (c *Collector) Collect(cfg vps.Config) (interface{}, error) {
 		JSONLPath: jsonlPath,
 		ParseLine: func(line string) (SSHEvent, bool) { return parseLine(line, jst) },
 		SeenKey:   seenKey,
+		// 同じ秒・同じ送信元の別の試行（並列の総当たり）は同じキーになるので、回数で数える。
+		CountDuplicates: true,
 	}
 
-	events, err := tmpl.Run(cfg.Paths.AuthLog, cfg.Rules.AuthLogLines)
+	batch := tmpl.NewBatch()
+	events, err := batch.Read(cfg.Paths.AuthLog, cfg.Rules.AuthLogLines)
 	if err != nil {
 		return nil, fmt.Errorf("parse auth.log: %w", err)
+	}
+	commit, err := batch.Settle()
+	if err != nil {
+		return nil, fmt.Errorf("record ssh.jsonl: %w", err)
 	}
 
 	newEvents := len(events)
@@ -93,7 +102,21 @@ func (c *Collector) Collect(cfg vps.Config) (interface{}, error) {
 		JsonlPath:     jsonlPath,
 		Events:        capped,
 		EventsDropped: dropped,
+		commit:        commit,
 	}, nil
+}
+
+var _ collector.Committer = (*CollectResult)(nil)
+
+// Commit は、送信の後まで延ばした ssh.jsonl への記録を確定する（collector.Committer）。
+// 延ばしていなければ何もしない。
+func (r *CollectResult) Commit() error {
+	if r == nil || r.commit == nil {
+		return nil
+	}
+	commit := r.commit
+	r.commit = nil
+	return commit()
 }
 
 // capEvent は報告に載せる値だけを切る。接続元が決められる長い利用者名などで
