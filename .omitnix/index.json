@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "generated": {
-    "commit": "9a9f03977ce7676d443867190631960521514682",
+    "commit": "e86ede468054384569397894f7b362cd361496e7",
     "dirty": true,
     "tool": "omitnix 0.1.4",
     "partial": false,
@@ -138,8 +138,8 @@
     "discovery_note": ""
   },
   "coverage": {
-    "discovered": 184,
-    "analyzed": 158,
+    "discovered": 186,
+    "analyzed": 160,
     "unresolved": 0,
     "unknown": 0,
     "unclaimed": 26,
@@ -1990,6 +1990,35 @@
         "summary": {
           "state": "value",
           "value": "honeypot パッケージは Agent honeypot JSONL を集計し、詳細 events を Monitor に送る。"
+        },
+        "authentication": {
+          "state": "not_configured"
+        },
+        "authorization": {
+          "state": "not_configured"
+        },
+        "reads": {
+          "state": "none_observed",
+          "value": []
+        },
+        "writes": {
+          "state": "none_observed",
+          "value": []
+        },
+        "screen_to_api": {
+          "state": "out_of_scope"
+        }
+      },
+      "unresolved": []
+    },
+    {
+      "path": "collector/optional/honeypot/honeypot_size_test.go",
+      "adapter": "go",
+      "status": "analyzed",
+      "fields": {
+        "summary": {
+          "state": "none_observed",
+          "value": null
         },
         "authentication": {
           "state": "not_configured"
@@ -4020,6 +4049,35 @@
     },
     {
       "path": "honeypotserver/server_location_test.go",
+      "adapter": "go",
+      "status": "analyzed",
+      "fields": {
+        "summary": {
+          "state": "none_observed",
+          "value": null
+        },
+        "authentication": {
+          "state": "not_configured"
+        },
+        "authorization": {
+          "state": "not_configured"
+        },
+        "reads": {
+          "state": "none_observed",
+          "value": []
+        },
+        "writes": {
+          "state": "none_observed",
+          "value": []
+        },
+        "screen_to_api": {
+          "state": "out_of_scope"
+        }
+      },
+      "unresolved": []
+    },
+    {
+      "path": "honeypotserver/server_size_test.go",
       "adapter": "go",
       "status": "analyzed",
       "fields": {

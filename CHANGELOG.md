@@ -13,6 +13,14 @@ All notable changes to this project are documented in this file.
 - `agent`: a report larger than the monitor's default 1 MiB limit is re-encoded without
   log events (and, if still too large, with the largest collectors replaced by an
   `_error` object) so that the liveness report is still delivered.
+- `honeypot` collector: `post_body` is cut to 512 bytes and path, query and header values
+  to 1 KiB in the report (marked `truncated`); `recent_hits` and `events` stay within a
+  shared 256 KiB JSON budget (`events_dropped` counts what was left out). A JSONL line
+  longer than 512 KiB is skipped and counted as `skipped_oversize` instead of stopping
+  the collector on every run.
+- `honeypotserver`: method, path, query and kept header values are cut to 4 KiB before
+  the event is written (marked `truncated`). The dedupe key and trigger still use the
+  full values.
 
 ## [0.3.4] - 2026-11-24
 

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/ishizakahiroshi/heartpost/collector"
+	"github.com/ishizakahiroshi/heartpost/internal/eventcap"
 )
 
 const Schema = "honeypot.v1"
@@ -40,6 +41,30 @@ type Event struct {
 	PostBody      string            `json:"post_body,omitempty"`
 	IsWhitelisted bool              `json:"is_whitelisted"`
 	DedupeKey     string            `json:"dedupe_key"`
+	// Truncated is true when the method, path, query or a kept header value was
+	// cut to maxValueBytes before the event was written.
+	Truncated bool `json:"truncated,omitempty"`
+}
+
+// maxValueBytes bounds each requester-controlled value (method, path, query and
+// kept header values) in a stored event, so that one request cannot write a
+// JSONL line too long for the honeypot collector to read. The body is bounded
+// separately by Config.MaxBodyBytes.
+const maxValueBytes = 4096
+
+func capEventValues(ev Event) Event {
+	for _, field := range []*string{&ev.Method, &ev.Path, &ev.Query} {
+		var cut bool
+		*field, cut = eventcap.Truncate(*field, maxValueBytes)
+		ev.Truncated = ev.Truncated || cut
+	}
+	for k, v := range ev.Headers {
+		if cutValue, cut := eventcap.Truncate(v, maxValueBytes); cut {
+			ev.Headers[k] = cutValue
+			ev.Truncated = true
+		}
+	}
+	return ev
 }
 
 type Server struct {
@@ -94,7 +119,9 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		PostBody:      maskBody(body),
 		IsWhitelisted: false,
 	}
+	// The dedupe key and trigger use the full values; only the stored copy is cut.
 	ev.DedupeKey = buildDedupeKey(ev)
+	ev = capEventValues(ev)
 	_ = AppendEvent(s.cfg.JSONLPath, ev)
 
 	w.WriteHeader(http.StatusForbidden)
