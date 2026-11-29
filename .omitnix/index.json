@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "generated": {
-    "commit": "f969c813b3b57167d6d9ebff98cde71ff8cd57c5",
+    "commit": "a85bb9293e24d86870d0dc8204baed9e2f8aedd9",
     "dirty": true,
     "tool": "omitnix 0.1.4",
     "partial": false,
@@ -138,11 +138,11 @@
     "discovery_note": ""
   },
   "coverage": {
-    "discovered": 175,
-    "analyzed": 150,
+    "discovered": 177,
+    "analyzed": 151,
     "unresolved": 0,
     "unknown": 0,
-    "unclaimed": 25,
+    "unclaimed": 26,
     "skipped_by_config": 0
   },
   "files": [
@@ -172,6 +172,14 @@
         }
       },
       "unresolved": []
+    },
+    {
+      "path": ".github/dependabot.yml",
+      "adapter": null,
+      "status": "unclaimed",
+      "fields": {},
+      "unresolved": [],
+      "reason": "no adapter claims '.yml'"
     },
     {
       "path": ".github/workflows/gitleaks.yml",
@@ -4586,6 +4594,36 @@
         "summary": {
           "state": "none_observed",
           "value": null
+        },
+        "authentication": {
+          "state": "not_configured"
+        },
+        "authorization": {
+          "state": "not_configured"
+        },
+        "reads": {
+          "state": "none_observed",
+          "value": []
+        },
+        "writes": {
+          "state": "none_observed",
+          "value": []
+        },
+        "screen_to_api": {
+          "state": "none_observed",
+          "value": []
+        }
+      },
+      "unresolved": []
+    },
+    {
+      "path": "scripts/workflow-pins.test.mjs",
+      "adapter": "tsjs",
+      "status": "analyzed",
+      "fields": {
+        "summary": {
+          "state": "value",
+          "value": "Supply-chain rules for .github/workflows. Run: node --test scripts/workflow-pins.test.mjs"
         },
         "authentication": {
           "state": "not_configured"
