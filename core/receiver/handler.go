@@ -7,6 +7,8 @@
 package receiver
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -90,7 +92,14 @@ type Handler struct {
 	store   *Store
 	cfg     Config
 	allowed []*net.IPNet
+	// dummyKey は未登録の agent_id の照合に使う鍵。登録済みと同じだけ署名の
+	// 計算をさせ、応答までの時間から登録済みの id を探れないようにする。
+	dummyKey string
 }
+
+// verifySignature は署名の照合。計算は agentsig に置いたまま、テストから
+// 呼ばれた回数を数えられるようにするための差し替え口。
+var verifySignature = agentsig.Verify
 
 // NewHandler は受信ハンドラを作る。AllowedIPs に解釈できない値があればエラーにする
 // （黙って「全許可」へ倒れないようにする）。
@@ -102,7 +111,11 @@ func NewHandler(store *Store, cfg Config) (*Handler, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Handler{store: store, cfg: cfg, allowed: nets}, nil
+	var seed [32]byte
+	if _, err := rand.Read(seed[:]); err != nil {
+		return nil, fmt.Errorf("receiver: generate dummy key: %w", err)
+	}
+	return &Handler{store: store, cfg: cfg, allowed: nets, dummyKey: hex.EncodeToString(seed[:])}, nil
 }
 
 func parseAllowedIPs(list []string) ([]*net.IPNet, error) {
@@ -204,8 +217,14 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	key := h.cfg.AgentKeys[agentID]
 	// 未知の agent_id と署名不一致は同じ応答にする。どの agent_id が登録済みかを
-	// 応答の差から探れないようにするため。
-	if key == "" || !agentsig.Verify(key, tsStr, body, sig) {
+	// 応答の差から探れないようにするため。未知の id でもダミー鍵で同じ計算をし、
+	// 時間の差も出さない。ダミー鍵で署名が合っても known で必ず弾く。
+	known := key != ""
+	if !known {
+		key = h.dummyKey
+	}
+	valid := verifySignature(key, tsStr, body, sig)
+	if !known || !valid {
 		h.cfg.logf("heartpost: report rejected (signature) agent=%s", agentID)
 		writeJSONError(w, http.StatusUnauthorized, "unauthorized")
 		return
@@ -281,7 +300,13 @@ func (h *Handler) remoteIP(r *http.Request) net.IP {
 }
 
 func forwardedFor(r *http.Request) net.IP {
-	raw := r.Header.Get("X-Forwarded-For")
+	// プロキシによっては、受けた値に追記せず別の行として足す。最初の行は
+	// クライアントが付けたものかもしれないので、最後の行を読む。
+	vals := r.Header.Values("X-Forwarded-For")
+	if len(vals) == 0 {
+		return nil
+	}
+	raw := vals[len(vals)-1]
 	if raw == "" {
 		return nil
 	}

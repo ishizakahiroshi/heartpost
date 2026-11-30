@@ -53,6 +53,10 @@ All notable changes to this project are documented in this file.
 - `deploy/systemd`, `agent.example.toml`: document that under the bundled unit only
   `/var/lib/heartpost` is writable, so `runtime.log_file` (which also places the lock
   file) must point there; otherwise every run exits on the log or lock file.
+- `heartpost-monitor`: a report for an unregistered `agent_id` is checked against a random
+  per-process key, so it takes as long to reject as one with a wrong signature.
+- `heartpost-monitor`: with `trust_forwarded_for`, the sender is taken from the last
+  `X-Forwarded-For` header line (the one the proxy added), not from the first.
 
 ## [0.3.4] - 2026-11-24
 
