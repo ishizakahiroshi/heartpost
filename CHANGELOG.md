@@ -50,6 +50,9 @@ All notable changes to this project are documented in this file.
   fails, the cycle no longer returns at once. The failure is logged and judged together
   with the other targets, so a report delivered elsewhere counts as delivered and
   `ReturnFailure` stops only when every target failed.
+- `deploy/systemd`, `agent.example.toml`: document that under the bundled unit only
+  `/var/lib/heartpost` is writable, so `runtime.log_file` (which also places the lock
+  file) must point there; otherwise every run exits on the log or lock file.
 
 ## [0.3.4] - 2026-11-24
 

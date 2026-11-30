@@ -11,6 +11,15 @@
 #   sudo cp heartpost-agent.{service,timer} /etc/systemd/system/
 #   sudo systemctl daemon-reload && sudo systemctl enable --now heartpost-agent.timer
 #
+# Under this unit only /var/lib/heartpost is writable: /etc is read-only and
+# /home is hidden. The agent puts its lock file next to runtime.log_file, so in
+# /etc/heartpost/agent.toml set
+#   [runtime]
+#   log_file = "/var/lib/heartpost/agent.log"
+# (and vps.data_dir under /var/lib/heartpost). Leaving log_file empty puts the
+# lock in [paths] home_dir or /etc/heartpost, and a log_file under /home cannot
+# be opened; either way every run exits with an error and no report is sent.
+#
 # Run it as its own user, not root. The collectors only read. A collector that
 # cannot read something reports that it could not, which is the honest answer;
 # handing the agent root to make every field populate is the wrong trade.

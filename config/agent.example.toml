@@ -37,8 +37,10 @@ retry_count = 1
 
 [runtime]
 # Leave empty to write to stderr. On shared hosting that usually means cron
-# emails you every run, so point it at a file.
-log_file = "/home/<user>/heartpost/var/agent.log"
+# emails you every run, so point it at a file. The lock file goes next to it.
+# On a VPS run by deploy/systemd/heartpost-agent.service, only /var/lib/heartpost
+# is writable, so use log_file = "/var/lib/heartpost/agent.log" there.
+log_file ="/home/<user>/heartpost/var/agent.log"
 # The log is truncated (not rotated into generations) once it passes this size.
 # Home directories on shared hosting are small; the monitoring tool must not be
 # what fills the disk.
