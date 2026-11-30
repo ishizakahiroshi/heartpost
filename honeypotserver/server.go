@@ -27,6 +27,11 @@ type Config struct {
 	MaxBodyBytes   int64
 	AllowedHeaders []string
 	IgnorePaths    []string
+	// TrustForwardedFor が false（既定）のとき、記録する送信元 IP は TCP の接続元だけ。
+	// true のときは、接続元がループバック（同じホストのリバースプロキシ）の場合に限り、
+	// 最後の X-Forwarded-For 行の最後の値（前段のプロキシが足した値）を使う。
+	// X-Real-IP は見ない。どちらも core/receiver と同じ決まり。
+	TrustForwardedFor bool
 }
 
 type Event struct {
@@ -110,7 +115,7 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 	ev := Event{
 		Schema:        Schema,
 		TS:            time.Now().In(collector.Location()).Format(time.RFC3339),
-		IP:            clientIP(r),
+		IP:            clientIP(r, s.cfg.TrustForwardedFor),
 		Method:        r.Method,
 		Path:          r.URL.Path,
 		Query:         r.URL.RawQuery,
@@ -155,24 +160,39 @@ func AppendEvent(path string, ev Event) error {
 	return nil
 }
 
-func clientIP(r *http.Request) string {
-	for _, key := range []string{"X-Real-IP", "X-Forwarded-For"} {
-		v := strings.TrimSpace(r.Header.Get(key))
-		if v == "" {
-			continue
-		}
-		if key == "X-Forwarded-For" {
-			v = strings.TrimSpace(strings.Split(v, ",")[0])
-		}
-		if ip := net.ParseIP(v); ip != nil {
-			return ip.String()
-		}
+// clientIP は記録する送信元 IP を返す。
+//
+// 既定では TCP の接続元しか見ない。X-Real-IP と X-Forwarded-For は要求を送る側が
+// 自由に付けられるので、記録の IP を偽れてしまう。trustForwardedFor が明示され、
+// かつ接続元がループバック（同じホストのリバースプロキシ）のときに限り、
+// 最後の X-Forwarded-For 行の最後の値を読む（core/receiver と同じ決まり）。
+func clientIP(r *http.Request, trustForwardedFor bool) string {
+	host := r.RemoteAddr
+	if h, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+		host = h
 	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err == nil {
+	peer := net.ParseIP(strings.TrimSpace(host))
+	if peer == nil {
 		return host
 	}
-	return r.RemoteAddr
+	if trustForwardedFor && peer.IsLoopback() {
+		if fwd := lastForwardedFor(r); fwd != nil {
+			return fwd.String()
+		}
+	}
+	return peer.String()
+}
+
+// lastForwardedFor は最後の X-Forwarded-For 行の最後の値を返す。プロキシによっては
+// 受けた値に追記せず別の行として足すので、最初の行や前方の値は要求を送る側が
+// 書いたものかもしれない。
+func lastForwardedFor(r *http.Request) net.IP {
+	vals := r.Header.Values("X-Forwarded-For")
+	if len(vals) == 0 {
+		return nil
+	}
+	parts := strings.Split(vals[len(vals)-1], ",")
+	return net.ParseIP(strings.TrimSpace(parts[len(parts)-1]))
 }
 
 func readLimitedBody(body io.ReadCloser, limit int64) string {

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "generated": {
-    "commit": "215ea3ed163a91d5ba8c753906e4f7e58150a729",
+    "commit": "b6583a40af714449368c1f104ade25868f0fe026",
     "dirty": true,
     "tool": "omitnix 0.1.4",
     "partial": false,
@@ -138,8 +138,8 @@
     "discovery_note": ""
   },
   "coverage": {
-    "discovered": 206,
-    "analyzed": 180,
+    "discovered": 207,
+    "analyzed": 181,
     "unresolved": 0,
     "unknown": 0,
     "unclaimed": 26,
@@ -4600,6 +4600,35 @@
     },
     {
       "path": "honeypotserver/server.go",
+      "adapter": "go",
+      "status": "analyzed",
+      "fields": {
+        "summary": {
+          "state": "none_observed",
+          "value": null
+        },
+        "authentication": {
+          "state": "not_configured"
+        },
+        "authorization": {
+          "state": "not_configured"
+        },
+        "reads": {
+          "state": "none_observed",
+          "value": []
+        },
+        "writes": {
+          "state": "none_observed",
+          "value": []
+        },
+        "screen_to_api": {
+          "state": "out_of_scope"
+        }
+      },
+      "unresolved": []
+    },
+    {
+      "path": "honeypotserver/server_clientip_test.go",
       "adapter": "go",
       "status": "analyzed",
       "fields": {

@@ -4,6 +4,16 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- `honeypotserver`: the recorded sender IP is now the TCP peer by default; `X-Real-IP`
+  and `X-Forwarded-For` are no longer read unless asked for. With the new
+  `Config.TrustForwardedFor` and a loopback peer (a reverse proxy on the same host), the
+  last entry of the last `X-Forwarded-For` header line is used, as in `heartpost-monitor`.
+  `X-Real-IP` is never read. An embedder behind a reverse proxy records `127.0.0.1` for
+  every request until it sets `TrustForwardedFor: true` and its proxy appends the client
+  address to `X-Forwarded-For`.
+
 ### Fixed
 
 - `apache_log`, `nginx`, `ssh`: strings taken from log lines (path, User-Agent, referer,
