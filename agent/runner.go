@@ -292,12 +292,18 @@ func (r *Runner) cycle(ctx context.Context, tasks []Task) error {
 			refreshCtx, cancel := context.WithTimeout(ctx, cfg.VerifyTimeout)
 			token, err := r.resolveToken(refreshCtx, true)
 			cancel()
+			// 再取得や再送の失敗は、ほかの送信先の成否と合わせて最後に判定する。
+			// ここで return すると、届いた送信先があっても失敗として扱われる。
 			if err != nil {
-				return fmt.Errorf("license refresh failed after 401: %w", err)
+				failure = fmt.Errorf("license refresh failed after 401: %w", err)
+				r.opts.Logger.Printf("WARN: report target=%s failed: %v", result.Name, failure)
+				continue
 			}
 			cfg.Verifier.SetCurrentToken(token)
 			if err := SendOne(ctx, r.opts.Targets[index], body, r.opts.Identity.ID, token, r.opts.Logger); err != nil {
-				return fmt.Errorf("report retry failed: %w", err)
+				failure = fmt.Errorf("report retry failed: %w", err)
+				r.opts.Logger.Printf("WARN: report target=%s failed: %v", result.Name, failure)
+				continue
 			}
 			successes++
 			delivered = true

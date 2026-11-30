@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "generated": {
-    "commit": "3a4d5173180bccae74672e69f0ec95eeee326965",
+    "commit": "632534fef8b2f653c3da77ba98823667622d295b",
     "dirty": true,
     "tool": "omitnix 0.1.4",
     "partial": false,
@@ -138,8 +138,8 @@
     "discovery_note": ""
   },
   "coverage": {
-    "discovered": 195,
-    "analyzed": 169,
+    "discovered": 196,
+    "analyzed": 170,
     "unresolved": 0,
     "unknown": 0,
     "unclaimed": 26,
@@ -532,6 +532,35 @@
     },
     {
       "path": "agent/license.go",
+      "adapter": "go",
+      "status": "analyzed",
+      "fields": {
+        "summary": {
+          "state": "none_observed",
+          "value": null
+        },
+        "authentication": {
+          "state": "not_configured"
+        },
+        "authorization": {
+          "state": "not_configured"
+        },
+        "reads": {
+          "state": "none_observed",
+          "value": []
+        },
+        "writes": {
+          "state": "none_observed",
+          "value": []
+        },
+        "screen_to_api": {
+          "state": "out_of_scope"
+        }
+      },
+      "unresolved": []
+    },
+    {
+      "path": "agent/license_refresh_test.go",
       "adapter": "go",
       "status": "analyzed",
       "fields": {

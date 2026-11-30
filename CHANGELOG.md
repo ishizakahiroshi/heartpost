@@ -46,6 +46,10 @@ All notable changes to this project are documented in this file.
   reports, in the list and in notifications.
 - `heartpost-monitor`: retention keeps a daily report file until its whole UTC day is older
   than `retention_days`, instead of removing it up to almost a day early.
+- `agent`: when the primary target answers 401 and the license token refresh or the retry
+  fails, the cycle no longer returns at once. The failure is logged and judged together
+  with the other targets, so a report delivered elsewhere counts as delivered and
+  `ReturnFailure` stops only when every target failed.
 
 ## [0.3.4] - 2026-11-24
 
