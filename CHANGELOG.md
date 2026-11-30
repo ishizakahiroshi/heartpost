@@ -13,6 +13,12 @@ All notable changes to this project are documented in this file.
   `X-Real-IP` is never read. An embedder behind a reverse proxy records `127.0.0.1` for
   every request until it sets `TrustForwardedFor: true` and its proxy appends the client
   address to `X-Forwarded-For`.
+- `nginx`, `ssh`: with `auth_log` / `nginx_log` set and `[vps] data_dir` empty, the
+  collector now fails with `paths.data_dir is required`, as `http_outcome` already did,
+  instead of creating `logs/` under the working directory (which under the bundled
+  systemd unit is `/` and failed on every run). A host that ran from cron without
+  `data_dir` needs to add it; on the first run after that, the tail of the log is sent
+  once more.
 
 ### Fixed
 

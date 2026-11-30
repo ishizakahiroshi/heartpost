@@ -68,6 +68,11 @@ func (c *Collector) Collect(cfg vps.Config) (interface{}, error) {
 	if cfg.Paths.AuthLog == "" {
 		return nil, nil
 	}
+	// data_dir が空だと作業ディレクトリの下に logs/ を作ってしまい、systemd では
+	// 書けずに理由の分からない失敗になる。http_outcome と同じく、理由を出して止める。
+	if cfg.Paths.DataDir == "" {
+		return nil, fmt.Errorf("ssh: paths.data_dir is required")
+	}
 	maxLines := cfg.Rules.AuthLogLines
 	if maxLines <= 0 {
 		maxLines = vps.DefaultLogLines

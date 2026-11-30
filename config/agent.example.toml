@@ -121,6 +121,8 @@ log_dir = "/home/<user>/log"
 #
 # Working directory for state the collectors keep between runs (parsed log
 # offsets and the like). Must be writable by the user the agent runs as.
+# Required when auth_log, nginx_log or http_outcome_logs is set: those
+# collectors report "paths.data_dir is required" and stop without it.
 # data_dir = "/var/lib/heartpost"
 #
 # Certificate to check, and the systemd timer that renews it. Unit names differ

@@ -45,3 +45,24 @@ func TestCollectEmptyPathReportsNothing(t *testing.T) {
 		t.Fatalf("Collect = (%v, %v), want (nil, nil)", got, err)
 	}
 }
+
+// An empty data_dir must stop the collector with a reason, as http_outcome does,
+// instead of creating logs/ under whatever the working directory happens to be.
+func TestCollectEmptyDataDirErrors(t *testing.T) {
+	work := t.TempDir()
+	t.Chdir(work)
+	logPath := filepath.Join(work, "access.log")
+	line := "192.0.2.1 - - [21/Apr/2026:01:05:00 +0900] \"GET / HTTP/1.1\" 200 1 \"-\" \"ua\"\n"
+	if err := os.WriteFile(logPath, []byte(line), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg := vps.Config{Paths: vps.PathConfig{NginxLog: logPath}}
+
+	got, err := (&Collector{}).Collect(cfg)
+	if err == nil || !strings.Contains(err.Error(), "paths.data_dir is required") {
+		t.Fatalf("Collect = (%v, %v), want a paths.data_dir error", got, err)
+	}
+	if _, statErr := os.Stat(filepath.Join(work, "logs")); !os.IsNotExist(statErr) {
+		t.Fatalf("logs/ was created under the working directory (stat err %v)", statErr)
+	}
+}

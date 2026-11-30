@@ -50,6 +50,7 @@ type PathConfig struct {
 	// 空なら実行ユーザー自身が所有するファイルだけを読む。root は暗黙には信頼しない。
 	HTTPOutcomeTrustedOwners []string
 	// DataDir は collector が前回値や抽出結果を置く作業ディレクトリ。
+	// nginx・ssh・http_outcome は、読むログがあるのに空ならエラーを返す。
 	DataDir string
 }
 
