@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "generated": {
-    "commit": "fb5d174a542a4664f513a8da170185b2bf1a99cf",
+    "commit": "b26626633d54b0e7bcf41dc600349c435376b0b1",
     "dirty": true,
     "tool": "omitnix 0.1.4",
     "partial": false,
@@ -138,8 +138,8 @@
     "discovery_note": ""
   },
   "coverage": {
-    "discovered": 197,
-    "analyzed": 171,
+    "discovered": 200,
+    "analyzed": 174,
     "unresolved": 0,
     "unknown": 0,
     "unclaimed": 26,
@@ -1952,6 +1952,35 @@
       "unresolved": []
     },
     {
+      "path": "collector/optional/audit_log_tail/gap_test.go",
+      "adapter": "go",
+      "status": "analyzed",
+      "fields": {
+        "summary": {
+          "state": "none_observed",
+          "value": null
+        },
+        "authentication": {
+          "state": "not_configured"
+        },
+        "authorization": {
+          "state": "not_configured"
+        },
+        "reads": {
+          "state": "none_observed",
+          "value": []
+        },
+        "writes": {
+          "state": "none_observed",
+          "value": []
+        },
+        "screen_to_api": {
+          "state": "out_of_scope"
+        }
+      },
+      "unresolved": []
+    },
+    {
       "path": "collector/optional/audit_log_tail/rollover_test.go",
       "adapter": "go",
       "status": "analyzed",
@@ -2013,6 +2042,35 @@
     },
     {
       "path": "collector/optional/backup/backup_test.go",
+      "adapter": "go",
+      "status": "analyzed",
+      "fields": {
+        "summary": {
+          "state": "none_observed",
+          "value": null
+        },
+        "authentication": {
+          "state": "not_configured"
+        },
+        "authorization": {
+          "state": "not_configured"
+        },
+        "reads": {
+          "state": "none_observed",
+          "value": []
+        },
+        "writes": {
+          "state": "none_observed",
+          "value": []
+        },
+        "screen_to_api": {
+          "state": "out_of_scope"
+        }
+      },
+      "unresolved": []
+    },
+    {
+      "path": "collector/optional/backup/dsn_tcp_test.go",
       "adapter": "go",
       "status": "analyzed",
       "fields": {
@@ -2129,6 +2187,35 @@
     },
     {
       "path": "collector/optional/fail2ban/fail2ban_test.go",
+      "adapter": "go",
+      "status": "analyzed",
+      "fields": {
+        "summary": {
+          "state": "none_observed",
+          "value": null
+        },
+        "authentication": {
+          "state": "not_configured"
+        },
+        "authorization": {
+          "state": "not_configured"
+        },
+        "reads": {
+          "state": "none_observed",
+          "value": []
+        },
+        "writes": {
+          "state": "none_observed",
+          "value": []
+        },
+        "screen_to_api": {
+          "state": "out_of_scope"
+        }
+      },
+      "unresolved": []
+    },
+    {
+      "path": "collector/optional/fail2ban/parse_ipv6_test.go",
       "adapter": "go",
       "status": "analyzed",
       "fields": {

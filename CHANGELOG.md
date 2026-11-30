@@ -57,6 +57,15 @@ All notable changes to this project are documented in this file.
   per-process key, so it takes as long to reject as one with a wrong signature.
 - `heartpost-monitor`: with `trust_forwarded_for`, the sender is taken from the last
   `X-Forwarded-For` header line (the one the proxy added), not from the first.
+- `audit_log_tail`: after a gap of two or more days, the daily files in between are read
+  in name order instead of being skipped; the per-run limit still applies across them.
+  Only files named `audit_log.jsonl.YYYY-MM-DD` are read (`.gz`, `.tmp` and similar are
+  ignored).
+- `fail2ban`: Ban, Unban, Restore Ban and Found lines with an IPv6 address are recorded;
+  the address is checked as an IP instead of being matched as IPv4 only.
+- `backup`: a `tcp(host:port)` DSN now passes its host and port to the `mysql` client
+  (`-h`, `-P`, `--protocol=TCP`; port 3306 when omitted), instead of falling back to the
+  local default socket.
 
 ## [0.3.4] - 2026-11-24
 
