@@ -64,6 +64,14 @@ var (
 )
 
 func (c *Collector) Collect(cfg vps.Config) (interface{}, error) {
+	// auth_log が空なら取得対象なし（設定例の説明どおり、エラーにしない）。
+	if cfg.Paths.AuthLog == "" {
+		return nil, nil
+	}
+	maxLines := cfg.Rules.AuthLogLines
+	if maxLines <= 0 {
+		maxLines = vps.DefaultLogLines
+	}
 	jsonlPath := filepath.Join(cfg.Paths.DataDir, "logs", "ssh.jsonl")
 	if err := os.MkdirAll(filepath.Dir(jsonlPath), 0755); err != nil {
 		return nil, fmt.Errorf("mkdir logs: %w", err)
@@ -81,7 +89,7 @@ func (c *Collector) Collect(cfg vps.Config) (interface{}, error) {
 	}
 
 	batch := tmpl.NewBatch()
-	events, err := batch.Read(cfg.Paths.AuthLog, cfg.Rules.AuthLogLines)
+	events, err := batch.Read(cfg.Paths.AuthLog, maxLines)
 	if err != nil {
 		return nil, fmt.Errorf("parse auth.log: %w", err)
 	}

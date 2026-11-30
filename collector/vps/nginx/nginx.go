@@ -64,6 +64,14 @@ var reLogLine = regexp.MustCompile(
 )
 
 func (c *Collector) Collect(cfg vps.Config) (interface{}, error) {
+	// nginx_log が空なら取得対象なし（設定例の説明どおり、エラーにしない）。
+	if cfg.Paths.NginxLog == "" {
+		return nil, nil
+	}
+	maxLines := cfg.Rules.NginxLogLines
+	if maxLines <= 0 {
+		maxLines = vps.DefaultLogLines
+	}
 	jsonlPath := filepath.Join(cfg.Paths.DataDir, "logs", "nginx.jsonl")
 	if err := os.MkdirAll(filepath.Dir(jsonlPath), 0755); err != nil {
 		return nil, fmt.Errorf("mkdir logs: %w", err)
@@ -79,7 +87,7 @@ func (c *Collector) Collect(cfg vps.Config) (interface{}, error) {
 	}
 
 	batch := tmpl.NewBatch()
-	events, err := batch.Read(cfg.Paths.NginxLog, cfg.Rules.NginxLogLines)
+	events, err := batch.Read(cfg.Paths.NginxLog, maxLines)
 	if err != nil {
 		return nil, fmt.Errorf("parse nginx access.log: %w", err)
 	}

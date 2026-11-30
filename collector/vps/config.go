@@ -53,8 +53,12 @@ type PathConfig struct {
 	DataDir string
 }
 
+// DefaultLogLines は AuthLogLines / NginxLogLines が 0 以下のときに読む行数。
+const DefaultLogLines = 2000
+
 // RulesConfig は各ログをさかのぼる行数。
 type RulesConfig struct {
+	// AuthLogLines / NginxLogLines は 0 以下なら DefaultLogLines。
 	AuthLogLines  int
 	NginxLogLines int
 	// HTTPOutcomeLogLines は受領記録ファイル 1 つあたり 1 回に読む行数の上限。0 なら 5000。
