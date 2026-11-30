@@ -65,6 +65,17 @@ const (
 	// 合わせて eventcap.EventsJSONBytes に収める。
 	recentHitsJSONBytes = 64 * 1024
 	eventsJSONBytes     = eventcap.EventsJSONBytes - recentHitsJSONBytes
+	// maxRecentHits と maxReportEvents は recent_hits と events に載せる件数の上限。
+	maxRecentHits   = 20
+	maxReportEvents = 200
+	// recentRecordBytes と eventRecordBytes は 1 件の JSON（エスケープ後）の上限。
+	// 上限の件数がちょうど予算に収まる大きさにして、大きな記録を送り込まれても
+	// ほかの記録が予算から追い出されないようにする。
+	recentRecordBytes = (recentHitsJSONBytes-2)/maxRecentHits - 1
+	eventRecordBytes  = (eventsJSONBytes-2)/maxReportEvents - 1
+	// maxReportHeaders と headerKeyBytes はヘッダの個数と名前の長さの上限。
+	maxReportHeaders = 8
+	headerKeyBytes   = 64
 )
 
 type IPCount struct {
@@ -193,36 +204,96 @@ func parseRecord(line []byte, cutoff time.Time) (hpRecord, bool) {
 	return r, true
 }
 
-// capRecord は報告に載せる 1 件の値を切る。post_body は maxPostBodyBytes、
-// path・query・ヘッダの値は eventcap.FieldBytes まで。
-func capRecord(r hpRecord) hpRecord {
-	var cut bool
-	r.PostBody, cut = eventcap.Truncate(r.PostBody, maxPostBodyBytes)
-	r.Truncated = r.Truncated || cut
-	for _, field := range []*string{&r.IP, &r.Method, &r.Path, &r.Query, &r.Trigger} {
-		*field, cut = eventcap.Truncate(*field, eventcap.FieldBytes)
-		r.Truncated = r.Truncated || cut
+// capRecord は報告に載せる 1 件の値を切る。大きさはすべて JSON にしたあと
+// （<>& や制御文字のエスケープの後）で測る。post_body は maxPostBodyBytes、
+// そのほかの文字列とヘッダの値は eventcap.FieldBytes、ヘッダは名前順に
+// maxReportHeaders 個・名前は headerKeyBytes まで。そのうえで 1 件の JSON が
+// limit を超えるあいだ、いちばん長い値から順に縮める（ts は縮めない）。
+func capRecord(r hpRecord, limit int) hpRecord {
+	cut := false
+	trunc := func(s *string, max int) {
+		var c bool
+		*s, c = eventcap.TruncateJSON(*s, max)
+		cut = cut || c
 	}
+	trunc(&r.PostBody, maxPostBodyBytes)
+	for _, field := range []*string{&r.Schema, &r.TS, &r.IP, &r.Method, &r.Path, &r.Query, &r.Trigger, &r.DedupeKey} {
+		trunc(field, eventcap.FieldBytes)
+	}
+
+	type header struct{ k, v string }
+	var headers []header
+	hadHeaders := r.Headers != nil
 	if len(r.Headers) > 0 {
-		headers := make(map[string]string, len(r.Headers))
-		for k, v := range r.Headers {
-			k, cutKey := eventcap.Truncate(k, eventcap.FieldBytes)
-			v, cutValue := eventcap.Truncate(v, eventcap.FieldBytes)
-			headers[k] = v
-			r.Truncated = r.Truncated || cutKey || cutValue
+		keys := make([]string, 0, len(r.Headers))
+		for k := range r.Headers {
+			keys = append(keys, k)
 		}
-		r.Headers = headers
+		sort.Strings(keys)
+		if len(keys) > maxReportHeaders {
+			keys = keys[:maxReportHeaders]
+			cut = true
+		}
+		for _, k := range keys {
+			h := header{k, r.Headers[k]}
+			trunc(&h.k, headerKeyBytes)
+			trunc(&h.v, eventcap.FieldBytes)
+			headers = append(headers, h)
+		}
 	}
-	return r
+
+	for {
+		r.Truncated = r.Truncated || cut
+		if hadHeaders {
+			r.Headers = make(map[string]string, len(headers))
+			for _, h := range headers {
+				r.Headers[h.k] = h.v
+			}
+		}
+		if limit <= 0 {
+			return r
+		}
+		b, err := json.Marshal(r)
+		if err != nil || len(b) <= limit {
+			return r
+		}
+		excess := len(b) - limit
+
+		var target *string
+		longest := 0
+		candidates := []*string{&r.PostBody, &r.Path, &r.Query, &r.IP, &r.Method, &r.Trigger, &r.DedupeKey, &r.Schema}
+		for i := range headers {
+			candidates = append(candidates, &headers[i].v)
+		}
+		for _, f := range candidates {
+			if n := eventcap.JSONStringLen(*f); n > longest {
+				longest, target = n, f
+			}
+		}
+		if target == nil {
+			if len(headers) == 0 {
+				return r // nothing left to shrink
+			}
+			headers = headers[:len(headers)-1]
+			cut = true
+			continue
+		}
+		next := longest - excess
+		if next < 0 {
+			next = 0
+		}
+		trunc(target, next)
+	}
 }
 
-func capRecords(records []hpRecord, budget int) ([]hpRecord, int) {
+// capRecords は 1 件ずつ perRecord に収めてから、新しいものから budget に収める。
+func capRecords(records []hpRecord, budget, perRecord int) ([]hpRecord, int) {
 	if len(records) == 0 {
 		return records, 0
 	}
 	capped := make([]hpRecord, len(records))
 	for i, r := range records {
-		capped[i] = capRecord(r)
+		capped[i] = capRecord(r, perRecord)
 	}
 	return eventcap.Newest(capped, budget)
 }
@@ -259,20 +330,22 @@ func buildResult(records []hpRecord, periodDays int, jsonlPath string) *CollectR
 		topIPs[i] = IPCount{IP: sorted[i].k, Count: sorted[i].v}
 	}
 
-	// 直近20件（末尾）
+	// 直近 maxRecentHits 件（末尾）
 	recent := records
-	if len(recent) > 20 {
-		recent = recent[len(recent)-20:]
+	if len(recent) > maxRecentHits {
+		recent = recent[len(recent)-maxRecentHits:]
 	}
 	events := records
-	if len(events) > 200 {
-		events = events[len(events)-200:]
+	if len(events) > maxReportEvents {
+		events = events[len(events)-maxReportEvents:]
 	}
 	// 外から届いた値（本文・パス・ヘッダ）で報告が monitor の上限を超えないよう、
-	// 1 件ずつ切ったうえで JSON の大きさの予算に収める。JSONL の原本は切らない。
+	// 1 件ずつ切ったうえで JSON の大きさの予算に収める。1 件の上限は、上限の件数が
+	// 予算にちょうど収まる大きさなので、大きな記録がほかの記録を追い出さない。
+	// JSONL の原本は切らない。
 	newEvents := len(events)
-	recent, _ = capRecords(recent, recentHitsJSONBytes)
-	events, dropped := capRecords(events, eventsJSONBytes)
+	recent, _ = capRecords(recent, recentHitsJSONBytes, recentRecordBytes)
+	events, dropped := capRecords(events, eventsJSONBytes, eventRecordBytes)
 
 	return &CollectResult{
 		TotalHits:     len(records),

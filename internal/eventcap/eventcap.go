@@ -36,29 +36,100 @@ func Truncate(s string, max int) (string, bool) {
 	return s[:cut], true
 }
 
+// JSONStringLen returns the number of bytes s takes inside a JSON string as
+// written by encoding/json (json.Marshal, which escapes <, > and &), without
+// the surrounding quotes. Characters that the encoder may write in either a
+// short or a \u form are counted as the longer form, so the result never
+// underestimates.
+func JSONStringLen(s string) int {
+	n := 0
+	for i := 0; i < len(s); {
+		w, size := jsonRuneLen(s, i)
+		n += w
+		i += size
+	}
+	return n
+}
+
+// TruncateJSON returns s cut so that its JSON-encoded form (see JSONStringLen)
+// is at most max bytes, without splitting a UTF-8 sequence, and whether
+// anything was cut. max < 0 returns s unchanged.
+func TruncateJSON(s string, max int) (string, bool) {
+	if max < 0 {
+		return s, false
+	}
+	n := 0
+	for i := 0; i < len(s); {
+		w, size := jsonRuneLen(s, i)
+		if n+w > max {
+			return s[:i], true
+		}
+		n += w
+		i += size
+	}
+	return s, false
+}
+
+// jsonRuneLen returns the encoded width of the character starting at s[i] and
+// the number of input bytes it occupies.
+func jsonRuneLen(s string, i int) (width, size int) {
+	b := s[i]
+	if b < utf8.RuneSelf {
+		switch {
+		case b == '"' || b == '\\' || b == '\n' || b == '\r' || b == '\t':
+			return 2, 1
+		case b < 0x20 || b == '<' || b == '>' || b == '&':
+			return 6, 1 // \u00XX
+		default:
+			return 1, 1
+		}
+	}
+	r, size := utf8.DecodeRuneInString(s[i:])
+	if r == utf8.RuneError && size == 1 {
+		return 6, 1 // invalid byte becomes �
+	}
+	if r == ' ' || r == ' ' {
+		return 6, size
+	}
+	return size, size
+}
+
 // Newest keeps the newest events (the tail of the slice) whose compact JSON
 // fits in maxBytes in total, and returns them in their original order together
-// with the number of older events that were left out. maxBytes <= 0 keeps all.
+// with the number of events that were left out. An event that cannot fit even
+// on its own is skipped instead of ending the walk, so one oversized event does
+// not drop every event older than it. maxBytes <= 0 keeps all.
 func Newest[T any](events []T, maxBytes int) ([]T, int) {
 	if maxBytes <= 0 || len(events) == 0 {
 		return events, 0
 	}
 	used := 2 // the surrounding brackets
-	start := len(events)
+	keep := make([]bool, len(events))
+	kept := 0
 	for i := len(events) - 1; i >= 0; i-- {
 		b, err := json.Marshal(events[i])
-		if err != nil {
-			break
+		if err != nil || 2+len(b) > maxBytes {
+			continue // can never fit; look at the older events
 		}
 		size := len(b)
-		if i != len(events)-1 {
+		if kept > 0 {
 			size++ // separating comma
 		}
 		if used+size > maxBytes {
 			break
 		}
 		used += size
-		start = i
+		keep[i] = true
+		kept++
 	}
-	return events[start:], start
+	if kept == len(events) {
+		return events, 0
+	}
+	out := make([]T, 0, kept)
+	for i, ok := range keep {
+		if ok {
+			out = append(out, events[i])
+		}
+	}
+	return out, len(events) - kept
 }
