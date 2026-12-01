@@ -56,6 +56,9 @@ timeout_sec = 30
 # Anything not listed here stays enabled, so new collectors work without editing
 # this file. Set one to false to skip it — for example apache_log on a host with
 # no web logs you can read.
+# This agent's own build (commit, Go and heartpost versions), so the monitor can
+# spot an agent that was left on an old build. Reads no files and runs no commands.
+agent_build = true
 host = true
 loadavg = true
 memory = true

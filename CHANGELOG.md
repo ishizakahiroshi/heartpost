@@ -2,6 +2,17 @@
 
 All notable changes to this project are documented in this file.
 
+## [Unreleased]
+
+### Added
+
+- `agent_build` collector (`collector/agentbuild`): the agent reports its own build — VCS
+  commit, whether the tree was modified, Go version, main module and the heartpost version —
+  so a monitor can find an agent that was left on an old build. It reads only
+  `runtime/debug.ReadBuildInfo`; a binary built without VCS stamping reports an empty
+  `revision`. It is the first entry of the standard VPS and rental collector sets and can be
+  turned off with `[collectors.jobs] agent_build = false`.
+
 ## [0.3.5] - 2026-12-02
 
 ### Added

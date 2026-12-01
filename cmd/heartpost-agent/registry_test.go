@@ -7,11 +7,11 @@ import "testing"
 // 権限が無いので毎回失敗して _error だけが積み上がる。
 func TestRegisteredCollectorsByType(t *testing.T) {
 	rentalWant := []string{
-		"host", "loadavg", "memory", "disk", "cron",
+		"agent_build", "host", "loadavg", "memory", "disk", "cron",
 		"process", "cpu", "network", "apache_log",
 	}
 	vpsWant := []string{
-		"system", "process", "cron", "services",
+		"agent_build", "system", "process", "cron", "services",
 		"ssl", "ssh", "nginx", "http_outcome", "updates",
 	}
 

@@ -2,6 +2,7 @@ package agent
 
 import (
 	"github.com/ishizakahiroshi/heartpost/collector"
+	"github.com/ishizakahiroshi/heartpost/collector/agentbuild"
 	"github.com/ishizakahiroshi/heartpost/collector/rental"
 	"github.com/ishizakahiroshi/heartpost/collector/vps"
 	"github.com/ishizakahiroshi/heartpost/collector/vps/cron"
@@ -35,6 +36,7 @@ func DefaultCollectors(cfg *AgentConfig) []collector.Collector {
 // RentalCollectors returns the standard ordered shared-hosting collector set.
 func RentalCollectors() []collector.Collector {
 	return []collector.Collector{
+		&agentbuild.Collector{},
 		&rental.HostCollector{},
 		&rental.LoadavgCollector{},
 		&rental.MemoryCollector{},
@@ -86,7 +88,9 @@ func vpsCollectors(cfg *AgentConfig) []collector.Collector {
 		inner = append(inner, &inventory.Collector{IncludePackageSources: cfg.VPS.InventoryPackageSources})
 	}
 
-	out := make([]collector.Collector, 0, len(inner))
+	out := make([]collector.Collector, 0, len(inner)+1)
+	// The build information reads no files and runs no commands, so it goes first.
+	out = append(out, &agentbuild.Collector{})
 	for _, c := range inner {
 		out = append(out, vps.Adapt(c, vc))
 	}
