@@ -4,6 +4,13 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- `updates`: the result carries `update_list_status` (`ok` / `error`) and, on error,
+  `update_list_error` (`not_found` / `timeout` / `failed`). Before this, a failed
+  `apt list --upgradable` was reported as `update_count: 0`, the same as a host with no
+  pending updates. Receivers that do not read the new fields keep working as before.
+
 ### Changed
 
 - `honeypotserver`: the recorded sender IP is now the TCP peer by default; `X-Real-IP`
@@ -22,6 +29,8 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- `updates`: the `Listing...` heading of `apt list --upgradable` is skipped by its text,
+  not by position, so an output without the heading no longer loses its first update.
 - `apache_log`, `nginx`, `ssh`: strings taken from log lines (path, User-Agent, referer,
   user name and similar) are cut to 1 KiB in the report and marked `truncated`, and each
   collector keeps its newest events within 256 KiB of JSON; the number left out is

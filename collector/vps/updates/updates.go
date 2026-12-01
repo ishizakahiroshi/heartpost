@@ -12,6 +12,7 @@ package updates
 import (
 	"bufio"
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -47,6 +48,13 @@ type Result struct {
 	KernelOutdated bool     `json:"kernel_outdated"`
 	HeldCount      int      `json:"held_count"`
 	HeldPackages   []string `json:"held_packages"`
+
+	// UpdateListStatus は apt list --upgradable を読めたかどうか（"ok" / "error"）。
+	// "error" のとき UpdateCount の 0 は「更新なし」ではなく「取れなかった」。
+	// 古い Monitor はこの欄を読まないので、足しても壊れない。
+	UpdateListStatus string `json:"update_list_status"`
+	// UpdateListError は "error" のときの短い理由（not_found / timeout / failed）。
+	UpdateListError string `json:"update_list_error,omitempty"`
 }
 
 func (c *Collector) Collect(cfg vps.Config) (interface{}, error) {
@@ -68,19 +76,9 @@ func (c *Collector) Collect(cfg vps.Config) (interface{}, error) {
 	}
 	res.UpdateAuto = updateAuto
 
-	// アップグレード可能パッケージ一覧（ヘッダ行を除く＝旧 tail -n +2 相当を Go で）
-	listRaw := run("apt", "list", "--upgradable")
-	if listRaw != "" {
-		for i, line := range strings.Split(listRaw, "\n") {
-			if i == 0 {
-				continue // "Listing..." ヘッダ行
-			}
-			line = strings.TrimSpace(line)
-			if line != "" {
-				res.UpdateList = append(res.UpdateList, line)
-			}
-		}
-	}
+	// アップグレード可能パッケージ一覧。取れなかったときは 0 件と区別できるよう
+	// UpdateListStatus に "error" と理由を入れる（Issue: 取得失敗を 0 件に見せない）。
+	res.UpdateList, res.UpdateListStatus, res.UpdateListError = upgradableList()
 	res.UpdateCount = len(res.UpdateList)
 
 	// unattended-upgrades ログ末尾 30行（旧 tail -30 相当を Go で）
@@ -133,6 +131,48 @@ func run(name string, args ...string) string {
 		return ""
 	}
 	return string(out)
+}
+
+// aptListTimeout は apt list --upgradable の上限時間（ネットワーク依存でハングしないように。
+// テストで短くする）。
+var aptListTimeout = 60 * time.Second
+
+// runAptList は apt list --upgradable を実行する（テストで差し替える）。
+var runAptList = func(ctx context.Context) ([]byte, error) {
+	return exec.CommandContext(ctx, "apt", "list", "--upgradable").Output()
+}
+
+// upgradableList は apt list --upgradable の行と、読めたかどうかを返す。
+// 戻り値は (行, "ok"|"error", 理由)。理由は not_found / timeout / failed。
+func upgradableList() ([]string, string, string) {
+	ctx, cancel := context.WithTimeout(context.Background(), aptListTimeout)
+	defer cancel()
+	out, err := runAptList(ctx)
+	if err != nil {
+		switch {
+		case errors.Is(err, exec.ErrNotFound):
+			return nil, "error", "not_found"
+		case errors.Is(ctx.Err(), context.DeadlineExceeded):
+			return nil, "error", "timeout"
+		default:
+			return nil, "error", "failed"
+		}
+	}
+	return parseUpgradable(string(out)), "ok", ""
+}
+
+// parseUpgradable は apt list --upgradable の出力から更新の行だけを取り出す。
+// 見出しの "Listing..." は位置ではなく中身で除く（見出しが無い出力で 1 件目を落とさない）。
+func parseUpgradable(raw string) []string {
+	var lines []string
+	for _, line := range strings.Split(raw, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "Listing") {
+			continue
+		}
+		lines = append(lines, line)
+	}
+	return lines
 }
 
 // runIsActive は systemctl is-active を実行する（テストで差し替える）。
