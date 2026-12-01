@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.6] - 2026-12-02
+
 ### Added
 
 - `agent_build` collector (`collector/agentbuild`): the agent reports its own build — VCS
