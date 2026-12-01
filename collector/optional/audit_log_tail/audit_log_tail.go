@@ -27,6 +27,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/ishizakahiroshi/heartpost/audit"
 	collector "github.com/ishizakahiroshi/heartpost/collector/optional"
@@ -92,10 +93,12 @@ func (c *Collector) Collect(cfg collector.Config) (interface{}, error) {
 	currentFile := filepath.Base(latest)
 
 	if state != nil && state.CurrentFile != "" && state.CurrentFile != filepath.Base(latest) {
-		// 日付切り替え: 旧ファイルの残りを読み切ってから新ファイルを 0 から読む。
-		// maxEvents は旧→新を通算した残り budget で制御する。旧ファイルだけで上限に
-		// 達した場合は currentFile を旧ファイルのままにして offset を進め、新ファイルは
-		// 次回以降に読む（欠損防止）。
+		// 日付切り替え: 旧ファイルの残りを読み切ってから、それより後の日のファイルを
+		// 名前順に 1 本ずつ 0 から読む。間の日を飛ばすと、その日のイベントが消える。
+		// maxEvents は全ファイルを通算した残り budget で制御する。途中のファイルで
+		// 上限に達したら、そのファイルと位置を保存して戻り、続きは次回に読む（欠損防止）。
+		currentFile = state.CurrentFile
+		newOffset = state.Offset
 		oldPath := filepath.Join(logDir, state.CurrentFile)
 		if _, err := os.Stat(oldPath); err == nil {
 			oldEvents, oldOff, err := readFromOffset(oldPath, state.Offset, maxEventsPerCollect)
@@ -103,28 +106,31 @@ func (c *Collector) Collect(cfg collector.Config) (interface{}, error) {
 				return nil, fmt.Errorf("read old log: %w", err)
 			}
 			events = append(events, oldEvents...)
-			if len(oldEvents) >= maxEventsPerCollect {
-				// 旧ファイルがまだ残っている可能性があるため、state は旧ファイル基準で前進。
-				currentFile = state.CurrentFile
-				newOffset = oldOff
-				if err := saveState(statePath, &tailState{CurrentFile: currentFile, Offset: newOffset}); err != nil {
-					return nil, fmt.Errorf("save state: %w", err)
-				}
-				return &CollectResult{
-					NewEvents:   len(events),
-					Events:      events,
-					CurrentFile: currentFile,
-					Offset:      newOffset,
-				}, nil
+			newOffset = oldOff
+		}
+		var pending []string
+		for _, f := range files {
+			if filepath.Base(f) > state.CurrentFile {
+				pending = append(pending, f)
 			}
 		}
-		remain := maxEventsPerCollect - len(events)
-		newEvents, off, err := readFromOffset(latest, 0, remain)
-		if err != nil {
-			return nil, fmt.Errorf("read latest log: %w", err)
+		if len(pending) == 0 {
+			// state が今あるどのファイルよりも後の名前を指している。以前と同じく最新を 0 から読む。
+			pending = []string{latest}
 		}
-		events = append(events, newEvents...)
-		newOffset = off
+		for _, path := range pending {
+			remain := maxEventsPerCollect - len(events)
+			if remain <= 0 {
+				break
+			}
+			newEvents, off, err := readFromOffset(path, 0, remain)
+			if err != nil {
+				return nil, fmt.Errorf("read log %s: %w", filepath.Base(path), err)
+			}
+			events = append(events, newEvents...)
+			currentFile = filepath.Base(path)
+			newOffset = off
+		}
 	} else {
 		// 同じファイルを継続: state.offset から末尾まで読む。
 		var startOffset int64
@@ -164,8 +170,25 @@ func listLogFiles(dir string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	sort.Strings(matches)
-	return matches, nil
+	// 日付の名前（audit_log.jsonl.YYYY-MM-DD）だけを読む。.gz や .tmp などを
+	// 拾うと、圧縮済みや書きかけのファイルを読む対象にしてしまう。
+	files := matches[:0]
+	for _, m := range matches {
+		if isDailyLogName(filepath.Base(m)) {
+			files = append(files, m)
+		}
+	}
+	sort.Strings(files)
+	return files, nil
+}
+
+func isDailyLogName(name string) bool {
+	day, ok := strings.CutPrefix(name, logFilePrefix)
+	if !ok || len(day) != len("2006-01-02") {
+		return false
+	}
+	_, err := time.Parse("2006-01-02", day)
+	return err == nil
 }
 
 // readFromOffset は path を offset から読み、最大 maxEvents 件の audit.Event を返す。

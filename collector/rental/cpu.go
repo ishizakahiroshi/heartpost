@@ -27,7 +27,7 @@ func (c *CPUCollector) Collect(cfg collector.Config) (interface{}, error) {
 		return nil, err
 	}
 
-	// 1 秒のサンプリング間隔。素の time.Sleep は ctx タイムアウト（Runtime.TimeoutSec）を
+	// 1 秒のサンプリング間隔。素の time.Sleep は実行の取り消し（Close・シグナル）を
 	// 無視して必ず完走するため、shutdown チャネルを見る select で中断可能にする
 	// （C1: blocking-sleep-ignores-shutdown）。
 	select {

@@ -17,6 +17,7 @@ import (
 
 	"github.com/ishizakahiroshi/heartpost/collector"
 	"github.com/ishizakahiroshi/heartpost/collector/vps"
+	"github.com/ishizakahiroshi/heartpost/internal/eventcap"
 )
 
 type Collector struct{}
@@ -31,6 +32,9 @@ type SSHEvent struct {
 	IP     string `json:"ip"`
 	Port   string `json:"port"`
 	Method string `json:"method"`
+	// Truncated は報告に載せるときに接続元が決める文字列を eventcap.FieldBytes で
+	// 切ったとき true。ssh.jsonl には切る前の値を残す（重複判定のキーを変えないため）。
+	Truncated bool `json:"truncated,omitempty"`
 }
 
 // CollectResult は Monitor へ送るサマリー
@@ -38,6 +42,11 @@ type CollectResult struct {
 	NewEvents int        `json:"new_events"`
 	JsonlPath string     `json:"jsonl_path"`
 	Events    []SSHEvent `json:"events,omitempty"`
+	// EventsDropped は大きさの予算（eventcap.EventsJSONBytes）を超えたため
+	// 報告に載せなかった古い新規イベントの件数。ssh.jsonl には残る。
+	EventsDropped int `json:"events_dropped,omitempty"`
+
+	commit func() error
 }
 
 var (
@@ -55,6 +64,19 @@ var (
 )
 
 func (c *Collector) Collect(cfg vps.Config) (interface{}, error) {
+	// auth_log が空なら取得対象なし（設定例の説明どおり、エラーにしない）。
+	if cfg.Paths.AuthLog == "" {
+		return nil, nil
+	}
+	// data_dir が空だと作業ディレクトリの下に logs/ を作ってしまい、systemd では
+	// 書けずに理由の分からない失敗になる。http_outcome と同じく、理由を出して止める。
+	if cfg.Paths.DataDir == "" {
+		return nil, fmt.Errorf("ssh: paths.data_dir is required")
+	}
+	maxLines := cfg.Rules.AuthLogLines
+	if maxLines <= 0 {
+		maxLines = vps.DefaultLogLines
+	}
 	jsonlPath := filepath.Join(cfg.Paths.DataDir, "logs", "ssh.jsonl")
 	if err := os.MkdirAll(filepath.Dir(jsonlPath), 0755); err != nil {
 		return nil, fmt.Errorf("mkdir logs: %w", err)
@@ -67,18 +89,58 @@ func (c *Collector) Collect(cfg vps.Config) (interface{}, error) {
 		JSONLPath: jsonlPath,
 		ParseLine: func(line string) (SSHEvent, bool) { return parseLine(line, jst) },
 		SeenKey:   seenKey,
+		// 同じ秒・同じ送信元の別の試行（並列の総当たり）は同じキーになるので、回数で数える。
+		CountDuplicates: true,
 	}
 
-	events, err := tmpl.Run(cfg.Paths.AuthLog, cfg.Rules.AuthLogLines)
+	batch := tmpl.NewBatch()
+	events, err := batch.Read(cfg.Paths.AuthLog, maxLines)
 	if err != nil {
 		return nil, fmt.Errorf("parse auth.log: %w", err)
 	}
+	commit, err := batch.Settle()
+	if err != nil {
+		return nil, fmt.Errorf("record ssh.jsonl: %w", err)
+	}
+
+	newEvents := len(events)
+	capped := make([]SSHEvent, len(events))
+	for i, ev := range events {
+		capped[i] = capEvent(ev)
+	}
+	capped, dropped := eventcap.Newest(capped, eventcap.EventsJSONBytes)
 
 	return &CollectResult{
-		NewEvents: len(events),
-		JsonlPath: jsonlPath,
-		Events:    events,
+		NewEvents:     newEvents,
+		JsonlPath:     jsonlPath,
+		Events:        capped,
+		EventsDropped: dropped,
+		commit:        commit,
 	}, nil
+}
+
+var _ collector.Committer = (*CollectResult)(nil)
+
+// Commit は、送信の後まで延ばした ssh.jsonl への記録を確定する（collector.Committer）。
+// 延ばしていなければ何もしない。
+func (r *CollectResult) Commit() error {
+	if r == nil || r.commit == nil {
+		return nil
+	}
+	commit := r.commit
+	r.commit = nil
+	return commit()
+}
+
+// capEvent は報告に載せる値だけを切る。接続元が決められる長い利用者名などで
+// 報告が monitor の上限を超えないようにするため。
+func capEvent(ev SSHEvent) SSHEvent {
+	for _, field := range []*string{&ev.User, &ev.IP, &ev.Port, &ev.Method} {
+		var cut bool
+		*field, cut = eventcap.Truncate(*field, eventcap.FieldBytes)
+		ev.Truncated = ev.Truncated || cut
+	}
+	return ev
 }
 
 func seenKey(ev SSHEvent) string {

@@ -20,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ishizakahiroshi/heartpost/collector"
 	"github.com/ishizakahiroshi/heartpost/collector/vps"
 )
 
@@ -58,7 +59,7 @@ func (c *Collector) Collect(cfg vps.Config) (interface{}, error) {
 	res := &Result{}
 
 	// unattended-upgrades サービス状態
-	res.UpdateSvc = strings.TrimSpace(run("systemctl", "is-active", "unattended-upgrades"))
+	res.UpdateSvc = unitActiveState("unattended-upgrades")
 
 	// auto update 設定値
 	updateAuto := strings.TrimSpace(run("apt-config", "dump", "APT::Periodic::Unattended-Upgrade"))
@@ -132,6 +133,19 @@ func run(name string, args ...string) string {
 		return ""
 	}
 	return string(out)
+}
+
+// runIsActive は systemctl is-active を実行する（テストで差し替える）。
+var runIsActive = func(unit string) ([]byte, error) {
+	return collector.RunWithTimeout(5*time.Second, "systemctl", "is-active", unit)
+}
+
+// unitActiveState は unit の is-active の状態（active / inactive / failed など）を返す。
+// is-active は active でない unit で 0 以外で終わるが、状態は標準出力に出るので
+// エラーは見ずに標準出力を使う（services collector と同じ扱い）。
+func unitActiveState(unit string) string {
+	out, _ := runIsActive(unit)
+	return strings.TrimSpace(string(out))
 }
 
 // tailFile は path の末尾 n 行を返す（旧 tail -N 相当の Go 実装）。

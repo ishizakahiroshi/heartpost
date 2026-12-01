@@ -45,7 +45,8 @@ func TestHandlerWritesFilteredEventAndReturnsForbidden(t *testing.T) {
 	}
 
 	req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1/.env?token=abc", strings.NewReader("password=secret&after=truncated"))
-	req.Header.Set("X-Real-IP", "203.0.113.10")
+	// The recorded IP is the TCP peer by default (see server_clientip_test.go).
+	req.RemoteAddr = "203.0.113.10:40000"
 	req.Header.Set("User-Agent", "curl/8.0")
 	req.Header.Set("Cookie", "sid=secret")
 	rec := httptest.NewRecorder()

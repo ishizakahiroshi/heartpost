@@ -138,13 +138,15 @@ func (r *Runner) Run(parent context.Context) error {
 	if err != nil {
 		return err
 	}
-	// As in the existing one-shot commands, collection timeout begins after verification.
-	if r.opts.Timeout > 0 {
-		var timeoutCancel context.CancelFunc
-		ctx, timeoutCancel = context.WithTimeout(ctx, r.opts.Timeout)
-		defer timeoutCancel()
-	}
+	// Timeout bounds the collection of each cycle (see cycle), not the run: sending
+	// uses this run context so a slow collection still delivers its report, and
+	// Intervals mode keeps running past Timeout. The legacy collectors' shutdown
+	// channel follows the run context; it is process-wide, so it is not swapped
+	// per cycle while Intervals workers run concurrently.
 	collector.SetShutdownCh(ctx.Done())
+	// JSONL ログ collector の「送った」記録は、送信に成功してから cycle が確定する。
+	collector.SetDeferJSONLCommit(true)
+	defer collector.SetDeferJSONLCommit(false)
 	location := r.opts.Location
 	if location == nil {
 		location = time.Local
@@ -237,14 +239,22 @@ func (r *Runner) Run(parent context.Context) error {
 }
 
 func (r *Runner) cycle(ctx context.Context, tasks []Task) error {
-	values, err := r.collect(ctx, tasks)
+	collectCtx := ctx
+	if r.opts.Timeout > 0 {
+		var cancel context.CancelFunc
+		collectCtx, cancel = context.WithTimeout(ctx, r.opts.Timeout)
+		defer cancel()
+	}
+	// commits は、どこかの送信先へ届いたときだけ確定する。収集の中断・dry-run・
+	// 全送信先の失敗では確定しないので、同じログの行は次の回にもう一度送られる。
+	values, commits, err := r.collectPending(collectCtx, tasks)
 	if err != nil {
 		if r.opts.CancelPolicy == DropCanceled {
 			return nil
 		}
 		return err
 	}
-	body, err := r.encode(values)
+	body, err := r.encodeWithinLimit(values)
 	if err != nil {
 		return err
 	}
@@ -252,6 +262,12 @@ func (r *Runner) cycle(ctx context.Context, tasks []Task) error {
 		r.opts.Logger.Printf("DEBUG: payload (dry-run):\n%s", body)
 		return nil
 	}
+	delivered := false
+	defer func() {
+		if delivered {
+			r.commitAll(commits)
+		}
+	}()
 	token := ""
 	if r.opts.License != nil {
 		token = r.opts.License.Verifier.CurrentToken()
@@ -262,6 +278,7 @@ func (r *Runner) cycle(ctx context.Context, tasks []Task) error {
 	for index, result := range results {
 		if result.Err == nil {
 			successes++
+			delivered = true
 			continue
 		}
 		cfg := r.opts.License
@@ -275,14 +292,21 @@ func (r *Runner) cycle(ctx context.Context, tasks []Task) error {
 			refreshCtx, cancel := context.WithTimeout(ctx, cfg.VerifyTimeout)
 			token, err := r.resolveToken(refreshCtx, true)
 			cancel()
+			// 再取得や再送の失敗は、ほかの送信先の成否と合わせて最後に判定する。
+			// ここで return すると、届いた送信先があっても失敗として扱われる。
 			if err != nil {
-				return fmt.Errorf("license refresh failed after 401: %w", err)
+				failure = fmt.Errorf("license refresh failed after 401: %w", err)
+				r.opts.Logger.Printf("WARN: report target=%s failed: %v", result.Name, failure)
+				continue
 			}
 			cfg.Verifier.SetCurrentToken(token)
 			if err := SendOne(ctx, r.opts.Targets[index], body, r.opts.Identity.ID, token, r.opts.Logger); err != nil {
-				return fmt.Errorf("report retry failed: %w", err)
+				failure = fmt.Errorf("report retry failed: %w", err)
+				r.opts.Logger.Printf("WARN: report target=%s failed: %v", result.Name, failure)
+				continue
 			}
 			successes++
+			delivered = true
 			continue
 		}
 		failure = result.Err

@@ -76,6 +76,21 @@ func (c *Collector) Collect(cfg vps.Config) (interface{}, error) {
 		renewTimer = "certbot.timer"
 	}
 	timerRaw := runArgs(5*time.Second, "systemctl", "status", renewTimer)
+
+	// Let's Encrypt ログ確認
+	leLog := runArgs(5*time.Second, "tail", "-50", "/var/log/letsencrypt/letsencrypt.log")
+	applyRenewalStatus(res, timerRaw, leLog)
+
+	if res.LeLastDate == "" && res.SSLExpiry != "" {
+		res.LeLastDate = "残り " + strconv.Itoa(res.SSLDays) + " 日"
+	}
+
+	return res, nil
+}
+
+// applyRenewalStatus は更新タイマーの systemctl status 出力と letsencrypt.log の末尾から
+// le_status / le_status_class / le_last_date を決める。
+func applyRenewalStatus(res *Result, timerRaw, leLog string) {
 	if strings.Contains(timerRaw, "Active: active") {
 		res.LeStatus = "タイマー稼働中"
 		res.LeStatusClass = "ok"
@@ -93,37 +108,40 @@ func (c *Collector) Collect(cfg vps.Config) (interface{}, error) {
 		}
 	}
 
-	// Let's Encrypt ログ確認
-	leLog := runArgs(5*time.Second, "tail", "-50", "/var/log/letsencrypt/letsencrypt.log")
-	hasFailure := false
+	// ログは古い順に並ぶので、最後に現れた結果の行で決める。最後が失敗なら、
+	// タイマーが動いていても（それが通常の運用状態）失敗として出す。
+	// 失敗の判定は成功より先に見る。certbot の失敗行（"could not be renewed"）は
+	// 成功の語（"renewed"）も含むため。
+	last := ""
 	for _, line := range strings.Split(leLog, "\n") {
 		lower := strings.ToLower(line)
 		switch {
 		case strings.Contains(lower, "no renewal failures"),
 			strings.Contains(lower, "not yet due"),
 			strings.Contains(lower, "certificate not yet due"):
-			res.LeStatus = "正常（更新不要）"
-			res.LeStatusClass = "ok"
+			last = "not_due"
+		case strings.Contains(lower, "renewal fail"),
+			strings.Contains(lower, "renewals failed"),
+			strings.Contains(lower, "failed to renew"),
+			strings.Contains(lower, "error") && !strings.Contains(lower, "no renewal"):
+			last = "failure"
 		case strings.Contains(lower, "success"),
 			strings.Contains(lower, "renewed"),
 			strings.Contains(lower, "congratulations"):
-			res.LeStatus = "更新成功"
-			res.LeStatusClass = "ok"
-		case strings.Contains(lower, "renewal fail"),
-			strings.Contains(lower, "error") && !strings.Contains(lower, "no renewal"):
-			hasFailure = true
+			last = "success"
 		}
 	}
-	if hasFailure && res.LeStatusClass != "ok" {
+	switch last {
+	case "not_due":
+		res.LeStatus = "正常（更新不要）"
+		res.LeStatusClass = "ok"
+	case "success":
+		res.LeStatus = "更新成功"
+		res.LeStatusClass = "ok"
+	case "failure":
 		res.LeStatus = "失敗"
 		res.LeStatusClass = "danger"
 	}
-
-	if res.LeLastDate == "" && res.SSLExpiry != "" {
-		res.LeLastDate = "残り " + strconv.Itoa(res.SSLDays) + " 日"
-	}
-
-	return res, nil
 }
 
 // runArgs はコマンドを引数配列で実行する（シェル非経由）。タイムアウト付きで、

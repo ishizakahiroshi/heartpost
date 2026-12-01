@@ -122,8 +122,10 @@ copy_remote() {
 }
 
 echo "==> creating \$HOME/$REMOTE_DIR on $HOST"
+# var holds the agent log, and a dry-run log contains crontab lines and command
+# lines, so other tenants on a shared host must not be able to list or read it.
 run_remote "mkdir -p \"\$HOME/$REMOTE_DIR/bin\" \"\$HOME/$REMOTE_DIR/etc\" \"\$HOME/$REMOTE_DIR/var\"
-chmod 700 \"\$HOME/$REMOTE_DIR/etc\""
+chmod 700 \"\$HOME/$REMOTE_DIR/etc\" \"\$HOME/$REMOTE_DIR/var\""
 
 echo "==> uploading agent binary"
 # Upload beside the target and move into place, so a half-finished transfer never

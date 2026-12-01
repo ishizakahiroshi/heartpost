@@ -4,11 +4,36 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/ishizakahiroshi/heartpost/collector"
 	"github.com/ishizakahiroshi/heartpost/report"
 	"time"
 )
 
+// pendingCommit は、送信に成功してから確定する collector の手元の記録（collector.Committer）。
+type pendingCommit struct {
+	name      string
+	committer collector.Committer
+}
+
+// commitAll は延ばしていた手元の記録を確定する。失敗は WARN に残し、残りは続ける。
+func (r *Runner) commitAll(commits []pendingCommit) {
+	for _, p := range commits {
+		if err := p.committer.Commit(); err != nil {
+			r.opts.Logger.Printf("WARN: collector=%s record sent events: %v", p.name, err)
+		}
+	}
+}
+
 func (r *Runner) collect(ctx context.Context, tasks []Task) (map[string]any, error) {
+	values, commits, err := r.collectPending(ctx, tasks)
+	// この経路は送信を伴わないので、延ばされていた記録はその場で確定する（これまでと同じ）。
+	r.commitAll(commits)
+	return values, err
+}
+
+// collectPending は collect と同じく値を集め、送信の後に確定する記録を別に返す。
+func (r *Runner) collectPending(ctx context.Context, tasks []Task) (map[string]any, []pendingCommit, error) {
+	var commits []pendingCommit
 	results := make(map[string]any, len(tasks))
 	for _, task := range tasks {
 		if !task.Always && !JobEnabled(r.opts.Jobs, task.Name) {
@@ -16,7 +41,7 @@ func (r *Runner) collect(ctx context.Context, tasks []Task) (map[string]any, err
 		}
 		if err := ctx.Err(); err != nil {
 			if r.opts.CancelPolicy != ReportCanceled {
-				return results, err
+				return results, commits, err
 			}
 			results[task.Name] = report.CollectorError(err)
 			continue
@@ -28,6 +53,9 @@ func (r *Runner) collect(ctx context.Context, tasks []Task) (map[string]any, err
 			continue
 		}
 		notes, _ := value.(interface{ CollectNotes() []string })
+		if committer, ok := value.(collector.Committer); ok && committer != nil {
+			commits = append(commits, pendingCommit{name: task.Name, committer: committer})
+		}
 		if r.opts.Encoding == TypedIndented {
 			raw, err := json.Marshal(value)
 			if err != nil {
@@ -44,7 +72,7 @@ func (r *Runner) collect(ctx context.Context, tasks []Task) (map[string]any, err
 			}
 		}
 	}
-	return results, nil
+	return results, commits, nil
 }
 
 func (r *Runner) encode(values map[string]any) ([]byte, error) {

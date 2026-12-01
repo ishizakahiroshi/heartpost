@@ -53,12 +53,15 @@ timeout = "10s"
 
 # agent ごとの共有鍵。agent 側 agent_secrets.toml と同じ値にする。
 # agent id は英数字と「-」のみ・64 文字以内。
+# agent を廃止するときは、その行を消して monitor を再起動する。一覧と欠報の通知から外れる
+# （受信の記録は data_dir に残り、行を戻せば元どおり出る）。
 [agent_keys]
 web-01 = "REPLACE_WITH_SHARED_SECRET_FOR_WEB_01"
 web-02 = "REPLACE_WITH_SHARED_SECRET_FOR_WEB_02"
 db-01 = "REPLACE_WITH_SHARED_SECRET_FOR_DB_01"
 
 # agent ごとの上書き（任意）。cron の間隔が違う agent が混ざる場合に使う。
+# label は一覧と通知の表示名で、agent 側 agent.toml の label より優先する。
 [agents.db-01]
 label = "db-01 (nightly cron)"
 down_threshold = "26h"

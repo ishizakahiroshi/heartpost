@@ -19,6 +19,7 @@ import (
 	"github.com/ishizakahiroshi/heartpost/collector"
 	"github.com/ishizakahiroshi/heartpost/collector/vps"
 	"github.com/ishizakahiroshi/heartpost/httpoutcome"
+	"github.com/ishizakahiroshi/heartpost/internal/eventcap"
 )
 
 type Collector struct{}
@@ -38,12 +39,20 @@ type NginxEvent struct {
 	RespMs  int    `json:"resp_ms"`
 	// RequestID は行末の "op=<hex32>"（X-HTTP-Operation-ID）。小文字 hex32 のときだけ入る。
 	RequestID string `json:"request_id,omitempty"`
+	// Truncated は報告に載せるときに訪問者が決める文字列を eventcap.FieldBytes で
+	// 切ったとき true。nginx.jsonl には切る前の値を残す（重複判定のキーを変えないため）。
+	Truncated bool `json:"truncated,omitempty"`
 }
 
 type CollectResult struct {
 	NewEvents int          `json:"new_events"`
 	JsonlPath string       `json:"jsonl_path"`
 	Events    []NginxEvent `json:"events,omitempty"`
+	// EventsDropped は大きさの予算（eventcap.EventsJSONBytes）を超えたため
+	// 報告に載せなかった古い新規イベントの件数。nginx.jsonl には残る。
+	EventsDropped int `json:"events_dropped,omitempty"`
+
+	commit func() error
 }
 
 // 実機フォーマット:
@@ -55,6 +64,19 @@ var reLogLine = regexp.MustCompile(
 )
 
 func (c *Collector) Collect(cfg vps.Config) (interface{}, error) {
+	// nginx_log が空なら取得対象なし（設定例の説明どおり、エラーにしない）。
+	if cfg.Paths.NginxLog == "" {
+		return nil, nil
+	}
+	// data_dir が空だと作業ディレクトリの下に logs/ を作ってしまい、systemd では
+	// 書けずに理由の分からない失敗になる。http_outcome と同じく、理由を出して止める。
+	if cfg.Paths.DataDir == "" {
+		return nil, fmt.Errorf("nginx: paths.data_dir is required")
+	}
+	maxLines := cfg.Rules.NginxLogLines
+	if maxLines <= 0 {
+		maxLines = vps.DefaultLogLines
+	}
 	jsonlPath := filepath.Join(cfg.Paths.DataDir, "logs", "nginx.jsonl")
 	if err := os.MkdirAll(filepath.Dir(jsonlPath), 0755); err != nil {
 		return nil, fmt.Errorf("mkdir logs: %w", err)
@@ -65,18 +87,58 @@ func (c *Collector) Collect(cfg vps.Config) (interface{}, error) {
 		JSONLPath: jsonlPath,
 		ParseLine: func(line string) (NginxEvent, bool) { return parseLine(line, jst) },
 		SeenKey:   seenKey,
+		// 同じ秒・同じ送信元・同じパスへの別のリクエストは同じキーになるので、回数で数える。
+		CountDuplicates: true,
 	}
 
-	events, err := tmpl.Run(cfg.Paths.NginxLog, cfg.Rules.NginxLogLines)
+	batch := tmpl.NewBatch()
+	events, err := batch.Read(cfg.Paths.NginxLog, maxLines)
 	if err != nil {
 		return nil, fmt.Errorf("parse nginx access.log: %w", err)
 	}
+	commit, err := batch.Settle()
+	if err != nil {
+		return nil, fmt.Errorf("record nginx.jsonl: %w", err)
+	}
+
+	newEvents := len(events)
+	capped := make([]NginxEvent, len(events))
+	for i, ev := range events {
+		capped[i] = capEvent(ev)
+	}
+	capped, dropped := eventcap.Newest(capped, eventcap.EventsJSONBytes)
 
 	return &CollectResult{
-		NewEvents: len(events),
-		JsonlPath: jsonlPath,
-		Events:    events,
+		NewEvents:     newEvents,
+		JsonlPath:     jsonlPath,
+		Events:        capped,
+		EventsDropped: dropped,
+		commit:        commit,
 	}, nil
+}
+
+var _ collector.Committer = (*CollectResult)(nil)
+
+// Commit は、送信の後まで延ばした nginx.jsonl への記録を確定する（collector.Committer）。
+// 延ばしていなければ何もしない。
+func (r *CollectResult) Commit() error {
+	if r == nil || r.commit == nil {
+		return nil
+	}
+	commit := r.commit
+	r.commit = nil
+	return commit()
+}
+
+// capEvent は報告に載せる値だけを切る。訪問者が決められる長い UA やパスで
+// 報告が monitor の上限を超えないようにするため。
+func capEvent(ev NginxEvent) NginxEvent {
+	for _, field := range []*string{&ev.IP, &ev.Method, &ev.Path, &ev.UA, &ev.Referer} {
+		var cut bool
+		*field, cut = eventcap.Truncate(*field, eventcap.FieldBytes)
+		ev.Truncated = ev.Truncated || cut
+	}
+	return ev
 }
 
 func seenKey(ev NginxEvent) string {

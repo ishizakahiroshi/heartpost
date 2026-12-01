@@ -9,6 +9,7 @@ package fail2ban
 
 import (
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -42,6 +43,8 @@ type CollectResult struct {
 	Events    []F2BEvent `json:"events,omitempty"`
 	Active    int        `json:"active,omitempty"`
 	Jails     []JailInfo `json:"jails,omitempty"`
+
+	commit func() error
 }
 
 type JailInfo struct {
@@ -53,19 +56,18 @@ type JailInfo struct {
 }
 
 var (
-	// YYYY-MM-DD HH:MM:SS,mmm ... [jail] Ban/Unban/Found IP
-	reBan = regexp.MustCompile(
-		`^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}),\d+\s+\S+\s+\[\d+\]:\s+NOTICE\s+\[(\S+)\]\s+Ban\s+(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})`,
+	// YYYY-MM-DD HH:MM:SS,mmm ... LEVEL [jail] Ban/Unban/Restore Ban/Found ADDRESS
+	// 宛先は IPv4 と IPv6 の両方がある（fail2ban 0.10 以降）。形を正規表現で決めず、
+	// net.ParseIP で確かめる。4 種を 1 本にまとめ、片方だけ直し忘れることを防ぐ。
+	reAction = regexp.MustCompile(
+		`^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}),\d+\s+\S+\s+\[\d+\]:\s+(NOTICE|INFO)\s+\[(\S+)\]\s+(Ban|Unban|Restore Ban|Found)\s+(\S+)`,
 	)
-	reUnban = regexp.MustCompile(
-		`^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}),\d+\s+\S+\s+\[\d+\]:\s+NOTICE\s+\[(\S+)\]\s+Unban\s+(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})`,
-	)
-	reRestore = regexp.MustCompile(
-		`^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}),\d+\s+\S+\s+\[\d+\]:\s+NOTICE\s+\[(\S+)\]\s+Restore Ban\s+(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})`,
-	)
-	reFound = regexp.MustCompile(
-		`^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}),\d+\s+\S+\s+\[\d+\]:\s+INFO\s+\[(\S+)\]\s+Found\s+(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})`,
-	)
+	actionEvents = map[string]struct{ level, event string }{
+		"Ban":         {"NOTICE", "ban"},
+		"Unban":       {"NOTICE", "unban"},
+		"Restore Ban": {"NOTICE", "restore"},
+		"Found":       {"INFO", "found"},
+	}
 	logTimeLayout = "2006-01-02 15:04:05"
 )
 
@@ -85,9 +87,14 @@ func (c *Collector) Collect(cfg collector.Config) (interface{}, error) {
 		SeenKey:   seenKey,
 	}
 
-	events, err := tmpl.Run(cfg.Paths.Fail2banLog, cfg.Rules.Fail2banLogLines)
+	batch := tmpl.NewBatch()
+	events, err := batch.Read(cfg.Paths.Fail2banLog, cfg.Rules.Fail2banLogLines)
 	if err != nil {
 		return nil, fmt.Errorf("parse fail2ban.log: %w", err)
+	}
+	commit, err := batch.Settle()
+	if err != nil {
+		return nil, fmt.Errorf("record fail2ban.jsonl: %w", err)
 	}
 
 	jails := collectJailSnapshots()
@@ -98,7 +105,21 @@ func (c *Collector) Collect(cfg collector.Config) (interface{}, error) {
 		Events:    events,
 		Active:    activeJailsBanCount(jails),
 		Jails:     jails,
+		commit:    commit,
 	}, nil
+}
+
+var _ sharedcollector.Committer = (*CollectResult)(nil)
+
+// Commit は、送信の後まで延ばした fail2ban.jsonl への記録を確定する（Committer）。
+// 延ばしていなければ何もしない。
+func (r *CollectResult) Commit() error {
+	if r == nil || r.commit == nil {
+		return nil
+	}
+	commit := r.commit
+	r.commit = nil
+	return commit()
 }
 
 func activeJailsBanCount(jails []JailInfo) int {
@@ -196,23 +217,15 @@ func seenKey(ev F2BEvent) string {
 }
 
 func parseLine(line string, jst *time.Location) (F2BEvent, bool) {
-	if m := reBan.FindStringSubmatch(line); m != nil {
-		ts := parseTS(m[1], jst)
-		return F2BEvent{TS: ts, Event: "ban", Jail: m[2], IP: m[3]}, true
+	m := reAction.FindStringSubmatch(line)
+	if m == nil {
+		return F2BEvent{}, false
 	}
-	if m := reUnban.FindStringSubmatch(line); m != nil {
-		ts := parseTS(m[1], jst)
-		return F2BEvent{TS: ts, Event: "unban", Jail: m[2], IP: m[3]}, true
+	action, ok := actionEvents[m[4]]
+	if !ok || action.level != m[2] || net.ParseIP(m[5]) == nil {
+		return F2BEvent{}, false
 	}
-	if m := reRestore.FindStringSubmatch(line); m != nil {
-		ts := parseTS(m[1], jst)
-		return F2BEvent{TS: ts, Event: "restore", Jail: m[2], IP: m[3]}, true
-	}
-	if m := reFound.FindStringSubmatch(line); m != nil {
-		ts := parseTS(m[1], jst)
-		return F2BEvent{TS: ts, Event: "found", Jail: m[2], IP: m[3]}, true
-	}
-	return F2BEvent{}, false
+	return F2BEvent{TS: parseTS(m[1], jst), Event: action.event, Jail: m[3], IP: m[5]}, true
 }
 
 func parseTS(raw string, jst *time.Location) string {

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/ishizakahiroshi/heartpost/collector"
+	"github.com/ishizakahiroshi/heartpost/internal/eventcap"
 )
 
 type ApacheLogCollector struct{}
@@ -21,6 +22,9 @@ type ApacheLogData struct {
 	AccessCount int                 `json:"access_count"` // 当日アクセスログの行数
 	LogPath     string              `json:"log_path"`     // 参照したログファイルパス
 	Events      []ApacheAccessEvent `json:"events,omitempty"`
+	// EventsDropped は大きさの予算（eventcap.EventsJSONBytes）を超えたため
+	// 載せなかった古いイベントの件数。
+	EventsDropped int `json:"events_dropped,omitempty"`
 }
 
 type ApacheAccessEvent struct {
@@ -33,6 +37,9 @@ type ApacheAccessEvent struct {
 	UA      string `json:"ua"`
 	Referer string `json:"referer"`
 	RespMs  int    `json:"resp_ms"`
+	// Truncated は訪問者が決める文字列（IP 欄・メソッド・パス・UA・Referer）の
+	// どれかを eventcap.FieldBytes で切ったとき true。全文はサーバー上の元ログにある。
+	Truncated bool `json:"truncated,omitempty"`
 }
 
 func (a *ApacheLogCollector) Name() string { return "apache_log" }
@@ -63,7 +70,23 @@ func (a *ApacheLogCollector) Collect(cfg collector.Config) (interface{}, error) 
 		return nil, err
 	}
 
-	return &ApacheLogData{AccessCount: count, LogPath: logPath, Events: events}, nil
+	for i := range events {
+		events[i] = capApacheEvent(events[i])
+	}
+	events, dropped := eventcap.Newest(events, eventcap.EventsJSONBytes)
+
+	return &ApacheLogData{AccessCount: count, LogPath: logPath, Events: events, EventsDropped: dropped}, nil
+}
+
+// capApacheEvent は訪問者が決められる文字列を eventcap.FieldBytes で切る。
+// 長い UA やパスを並べたリクエストで報告が monitor の上限を超えないようにするため。
+func capApacheEvent(ev ApacheAccessEvent) ApacheAccessEvent {
+	for _, field := range []*string{&ev.IP, &ev.Method, &ev.Path, &ev.UA, &ev.Referer} {
+		var cut bool
+		*field, cut = eventcap.Truncate(*field, eventcap.FieldBytes)
+		ev.Truncated = ev.Truncated || cut
+	}
+	return ev
 }
 
 func countLines(path string) (int, error) {

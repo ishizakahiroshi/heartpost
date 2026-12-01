@@ -10,6 +10,7 @@ package backup
 import (
 	"context"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"sort"
@@ -126,14 +127,9 @@ func listBackupFilesWithSuffix(backupDir, suffix string) ([]BackupFile, error) {
 }
 
 func getDBStats(dsn string) (dbSizeMB string, dbList []DBInfo, err error) {
-	dbUser, dbPass, dbSocket := parseMysqlDSN(dsn)
+	dbUser, dbPass, baseArgs := mysqlBaseArgs(dsn)
 	if dbUser == "" {
 		return "?", nil, fmt.Errorf("invalid DSN")
-	}
-
-	baseArgs := []string{"-u", dbUser, "--batch", "--skip-column-names"}
-	if dbSocket != "" {
-		baseArgs = append(baseArgs, "-S", dbSocket)
 	}
 	env := append(os.Environ(), "MYSQL_PWD="+dbPass)
 
@@ -168,6 +164,52 @@ func runMysql(env []string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, "mysql", args...)
 	cmd.Env = env
 	return cmd.Output()
+}
+
+// mysqlBaseArgs は DSN から mysql クライアントへ渡す接続の引数を組み立てる。
+// unix( の DSN はソケットを、tcp( の DSN は宛先のホストとポートを渡す。tcp の宛先を
+// 落とすと、mysql は手元の既定のソケットへつなぎ、別の DB の容量を出してしまう。
+func mysqlBaseArgs(dsn string) (user, pass string, args []string) {
+	user, pass, socket := parseMysqlDSN(dsn)
+	args = []string{"-u", user, "--batch", "--skip-column-names"}
+	if socket != "" {
+		args = append(args, "-S", socket)
+	}
+	if host, port, ok := parseMysqlTCP(dsn); ok {
+		args = append(args, "-h", host, "-P", port, "--protocol=TCP")
+	}
+	return user, pass, args
+}
+
+// parseMysqlTCP は go-sql-driver の DSN の @tcp(host:port) から宛先を取り出す。
+// port を書いていなければ 3306、宛先が空なら go-sql-driver と同じく 127.0.0.1:3306。
+// [::1]:3306 のような角かっこ付きの IPv6 も扱う。
+func parseMysqlTCP(dsn string) (host, port string, ok bool) {
+	idx := strings.LastIndex(dsn, "@tcp(")
+	if idx < 0 {
+		return "", "", false
+	}
+	rest := dsn[idx+len("@tcp("):]
+	end := strings.Index(rest, ")")
+	if end < 0 {
+		return "", "", false
+	}
+	addr := strings.TrimSpace(rest[:end])
+	if addr == "" {
+		return "127.0.0.1", "3306", true
+	}
+	if h, p, err := net.SplitHostPort(addr); err == nil {
+		host, port = h, p
+	} else {
+		host = strings.TrimSuffix(strings.TrimPrefix(addr, "["), "]")
+	}
+	if port == "" {
+		port = "3306"
+	}
+	if host == "" {
+		host = "127.0.0.1"
+	}
+	return host, port, true
 }
 
 // parseMysqlDSN は go-sql-driver DSN から user / password / socket を取得する

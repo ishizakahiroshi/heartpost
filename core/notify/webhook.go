@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -86,7 +87,9 @@ func (w *Webhook) Notify(ctx context.Context, ev Event) error {
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, w.URL, bytes.NewReader(body))
 	if err != nil {
-		return fmt.Errorf("notify: request: %w", err)
+		// url.Parse のエラーは URL 全体を含む。webhook の URL はパスやクエリに秘密の
+		// トークンを持つことがあり、このエラーはログへ繰り返し書かれるので、文面を固定する。
+		return errors.New("notify: request: invalid webhook url")
 	}
 	req.Header.Set("Content-Type", "application/json")
 	for k, v := range w.Header {
@@ -99,7 +102,14 @@ func (w *Webhook) Notify(ctx context.Context, ev Event) error {
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return fmt.Errorf("notify: post: %w", err)
+		// *url.Error は URL のパスとクエリをそのまま文面に入れる（伏せるのは userinfo の
+		// パスワードだけ）。scheme と host だけを残し、元の原因は %w で包んで
+		// Timeout() などの判定を保つ。
+		var uerr *url.Error
+		if errors.As(err, &uerr) {
+			return fmt.Errorf("notify: post %s://%s: %w", req.URL.Scheme, req.URL.Host, uerr.Err)
+		}
+		return fmt.Errorf("notify: post %s://%s: %w", req.URL.Scheme, req.URL.Host, err)
 	}
 	defer resp.Body.Close()
 	// body は読み捨てるが、接続を再利用させるため最後まで読む。

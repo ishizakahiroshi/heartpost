@@ -37,15 +37,19 @@ retry_count = 1
 
 [runtime]
 # Leave empty to write to stderr. On shared hosting that usually means cron
-# emails you every run, so point it at a file.
-log_file = "/home/<user>/heartpost/var/agent.log"
+# emails you every run, so point it at a file. The lock file goes next to it.
+# On a VPS run by deploy/systemd/heartpost-agent.service, only /var/lib/heartpost
+# is writable, so use log_file = "/var/lib/heartpost/agent.log" there.
+log_file ="/home/<user>/heartpost/var/agent.log"
 # The log is truncated (not rotated into generations) once it passes this size.
 # Home directories on shared hosting are small; the monitoring tool must not be
 # what fills the disk.
 log_max_bytes = 5242880
-# Whole-run budget. Must stay well under the cron interval so two runs never
-# overlap. If a run does overrun, the next one exits on the lock rather than
-# collecting twice.
+# Collection budget. Collectors still running when it ends are reported as
+# errors and the report is sent anyway; sending adds up to
+# http_timeout_sec x (retry_count + 1). The total must stay well under the cron
+# interval so two runs never overlap. If a run does overrun, the next one exits
+# on the lock rather than collecting twice.
 timeout_sec = 30
 
 [collectors.jobs]
@@ -120,6 +124,8 @@ log_dir = "/home/<user>/log"
 #
 # Working directory for state the collectors keep between runs (parsed log
 # offsets and the like). Must be writable by the user the agent runs as.
+# Required when auth_log, nginx_log or http_outcome_logs is set: those
+# collectors report "paths.data_dir is required" and stop without it.
 # data_dir = "/var/lib/heartpost"
 #
 # Certificate to check, and the systemd timer that renews it. Unit names differ

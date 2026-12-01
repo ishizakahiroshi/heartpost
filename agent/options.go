@@ -57,6 +57,10 @@ type LicenseOptions struct {
 
 // BackgroundService is started only by Run and stopped before Run returns.
 type BackgroundService func(context.Context) (func(context.Context) error, error)
+
+// Options configures a Runner. Timeout bounds the collection of each cycle
+// (0 means no bound); sending is bounded by each Target's Timeout and
+// RetryCount instead.
 type Options struct {
 	Identity                  Identity
 	Mode                      RunMode
