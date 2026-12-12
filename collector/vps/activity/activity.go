@@ -295,7 +295,7 @@ var (
 	reTSFlagLocalUser  = regexp.MustCompile(`--local-user=([^\s]+)`)
 	reTSFlagRemoteUser = regexp.MustCompile(`--remote-user=([^\s]+)`)
 	reTSFlagRemoteIP   = regexp.MustCompile(`--remote-ip=([^\s]+)`)
-	reSSHDProc         = regexp.MustCompile(`^sshd:\s+([^\s@\[\]]+)(?:@([^\s]+))?(?:\s+\[([^\]]+)\])?`)
+	reSSHDProc         = regexp.MustCompile(`^(?:sshd|sshd-session):\s+([^\s@\[\]]+)(?:@([^\s]+))?(?:\s+\[([^\]]+)\])?`)
 )
 
 func extractActiveSessions(procs []procInfo, peers map[string]string) []ActiveSession {
@@ -330,13 +330,21 @@ func extractActiveSessions(procs []procInfo, peers map[string]string) []ActiveSe
 		}
 
 		if m := reSSHDProc.FindStringSubmatch(p.Args); m != nil {
-			// Skip [priv] / [net] monitor wrappers when a user session child exists;
-			// capture interactive pts / notty user sessions.
+			// Skip OpenSSH master listener and non-session helper wrappers
+			// (e.g. "sshd: /usr/sbin/sshd -D [listener] 0 of 10-100 startups",
+			// "[priv]", "[net]", "[accepted]", "[rexec]"); capture interactive
+			// pts / notty user sessions only.
+			if strings.Contains(p.Args, "[listener]") || strings.Contains(p.Args, "[rexec]") || strings.Contains(p.Args, "[accepted]") {
+				continue
+			}
 			tag := m[3]
-			if tag == "priv" || tag == "net" || tag == "accepted" || m[1] == "[accepted]" {
+			if tag == "priv" || tag == "net" || tag == "accepted" || tag == "listener" || tag == "rexec" {
 				continue
 			}
 			localUser := m[1]
+			if strings.Contains(localUser, "/") || strings.HasPrefix(localUser, "[") || strings.HasPrefix(localUser, "-") {
+				continue
+			}
 			if localUser == "" {
 				localUser = p.User
 			}
