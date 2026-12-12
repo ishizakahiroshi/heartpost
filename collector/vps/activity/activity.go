@@ -296,7 +296,6 @@ var (
 	reTSFlagRemoteUser = regexp.MustCompile(`--remote-user=([^\s]+)`)
 	reTSFlagRemoteIP   = regexp.MustCompile(`--remote-ip=([^\s]+)`)
 	reSSHDProc         = regexp.MustCompile(`^sshd:\s+([^\s@\[\]]+)(?:@([^\s]+))?(?:\s+\[([^\]]+)\])?`)
-	reSSHClientEnv     = regexp.MustCompile(`SSH_CONNECTION=([^\s]+)`)
 )
 
 func extractActiveSessions(procs []procInfo, peers map[string]string) []ActiveSession {
