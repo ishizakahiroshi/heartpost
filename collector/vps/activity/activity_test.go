@@ -78,10 +78,13 @@ func TestCollectSyntheticActivity(t *testing.T) {
 
 	psOut := strings.Join([]string{
 		"100 1 root 3600 0.1 0.2 /usr/sbin/tailscaled",
+		"150 1 root 99999 0.0 0.1 sshd: /usr/sbin/sshd -D [listener] 0 of 10-100 startups",
+		"151 150 root 5 0.0 0.1 sshd: [accepted]",
 		"200 100 ops 900 0.0 0.1 /usr/sbin/tailscaled be-child ssh --local-user=ops --remote-user=alice@example.com --remote-ip=203.0.113.10",
 		"201 200 ops 890 0.0 0.1 -bash",
 		"202 201 ops 120 1.5 2.4 /usr/local/bin/claude --project demo --api_key=dontleakthis",
-		"300 1 alice 600 0.0 0.1 sshd: alice@pts/1",
+		"299 150 root 600 0.0 0.1 sshd: alice [priv]",
+		"300 299 alice 600 0.0 0.1 sshd: alice@pts/1",
 		"301 300 alice 590 0.0 0.1 -bash",
 		"302 301 alice 30 0.5 1.0 node /opt/tools/codex/codex.js review",
 		"400 1 bob 10 0.0 0.1 grep claude /var/log/syslog",
