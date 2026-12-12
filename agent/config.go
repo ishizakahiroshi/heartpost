@@ -62,6 +62,7 @@ type AgentConfig struct {
 		HTTPOutcomeLogLines      int      `toml:"http_outcome_log_lines"`
 		Domain                   string   `toml:"domain"`
 		RenewTimer               string   `toml:"renew_timer"`
+		ActivityAIProcesses      []string `toml:"activity_ai_processes"`
 	} `toml:"vps"`
 
 	// ConfigDir は agent.toml が置かれているディレクトリ。ロックファイルの

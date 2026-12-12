@@ -35,6 +35,10 @@ type Config struct {
 
 	// RenewTimer は証明書更新タイマーの systemd ユニット名。空なら certbot.timer を見る。
 	RenewTimer string
+
+	// AIProcessNames は activity collector が AI 作業プロセスとして検出するコマンド名の一覧。
+	// 空なら activity.DefaultAIProcessNames を使う。
+	AIProcessNames []string
 }
 
 // PathConfig は collector が読むファイルとディレクトリ。
