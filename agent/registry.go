@@ -5,6 +5,7 @@ import (
 	"github.com/ishizakahiroshi/heartpost/collector/agentbuild"
 	"github.com/ishizakahiroshi/heartpost/collector/rental"
 	"github.com/ishizakahiroshi/heartpost/collector/vps"
+	"github.com/ishizakahiroshi/heartpost/collector/vps/activity"
 	"github.com/ishizakahiroshi/heartpost/collector/vps/cron"
 	"github.com/ishizakahiroshi/heartpost/collector/vps/httpoutcome"
 	"github.com/ishizakahiroshi/heartpost/collector/vps/inventory"
@@ -67,8 +68,9 @@ func vpsCollectors(cfg *AgentConfig) []collector.Collector {
 
 			HTTPOutcomeLogLines: cfg.VPS.HTTPOutcomeLogLines,
 		},
-		Domain:     cfg.VPS.Domain,
-		RenewTimer: cfg.VPS.RenewTimer,
+		Domain:         cfg.VPS.Domain,
+		RenewTimer:     cfg.VPS.RenewTimer,
+		AIProcessNames: append([]string(nil), cfg.VPS.ActivityAIProcesses...),
 	}
 
 	inner := []vps.Collector{
@@ -86,6 +88,10 @@ func vpsCollectors(cfg *AgentConfig) []collector.Collector {
 	// Inventory is opt-in and is never registered for rental agents.
 	if cfg.Collectors.Jobs["inventory"] {
 		inner = append(inner, &inventory.Collector{IncludePackageSources: cfg.VPS.InventoryPackageSources})
+	}
+	// Activity (live SSH sessions, AI processes, sudo/SSH timeline) is opt-in.
+	if cfg.Collectors.Jobs["activity"] {
+		inner = append(inner, &activity.Collector{})
 	}
 
 	out := make([]collector.Collector, 0, len(inner)+1)
