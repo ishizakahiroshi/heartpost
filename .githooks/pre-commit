@@ -1,0 +1,33 @@
+#!/usr/bin/env sh
+# doxguard prerelease opt-in begin
+if [ "$(git config --local --get doxguard.prerelease.enabled)" = true ]; then
+  dg_dir=$(git rev-parse --path-format=absolute --git-common-dir) || exit $?
+  dg_bin="$dg_dir/doxguard/prerelease/doxguard.exe"
+  dg_config="$dg_dir/doxguard/prerelease/config.json"
+  if [ ! -f "$dg_bin" ] || [ ! -f "$dg_config" ]; then
+    echo "doxguard: prerelease candidate or config missing" >&2
+    exit 2
+  fi
+  "$dg_bin" scan --staged --block --strict --config "$dg_config" || exit $?
+fi
+# doxguard prerelease opt-in end
+# per-commit hooks — non-pnpm path via core.hooksPath = .githooks
+# 秘密・個人情報の検査は doxguard と gitleaks が担う（CI。手元は上の opt-in ブロック）。
+# Activate with: bash scripts/install-hooks.sh  or  pwsh scripts/install-hooks.ps1
+#
+# 各検査は必ず `|| exit 1` を付ける。付けずに並べると hook の終了コードが
+# 「最後のコマンドの結果」になり、前段の BLOCKED が握り潰される（2026-09-03 実際に踏んだ）。
+# CLAUDE.md 構造検査（索引が本文で膨らむのを防ぐ・visibility に依存しない）
+node scripts/check-claude-md.mjs || exit 1
+
+# --- omitnix: 生成物の鮮度検査（2026-09-11 追加） ---
+# コミット済みの .omitnix/index.json が、いまのソースと食い違っていたら止める。
+# 書き換えはしない。hook が生成物を書き換えると、レビューされていない内容が
+# コミットへ混ざるため。止まったら `omitnix` を実行して差分を確認し、
+# 生成された index.json を自分で git add すること。
+# 新規ファイルの gate（--gate）は意図的に入れていない。
+if command -v omitnix >/dev/null 2>&1; then
+	omitnix --check || exit 1
+elif command -v python >/dev/null 2>&1 && python -c "import omitnix" >/dev/null 2>&1; then
+	python -m omitnix --check || exit 1
+fi
