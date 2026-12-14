@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -29,6 +30,8 @@ type Result struct {
 	NetworkErrors []NetworkErrorsResult `json:"network_errors"`
 	NetworkIO     []NetworkIOResult     `json:"network_io,omitempty"`
 	Host          HostResult            `json:"host"`
+	Thermal       *ThermalResult        `json:"thermal,omitempty"`
+	Battery       *BatteryResult        `json:"battery,omitempty"`
 }
 
 type CPUResult struct {
@@ -125,6 +128,24 @@ type HostResult struct {
 	RAMTotalKB    int64  `json:"ram_total_kb"`
 }
 
+type ThermalResult struct {
+	CPUPackageTempC *float64            `json:"cpu_package_temp_c,omitempty"`
+	Zones           []ThermalZoneResult `json:"zones"`
+}
+
+type ThermalZoneResult struct {
+	Type  string  `json:"type"`
+	TempC float64 `json:"temp_c"`
+}
+
+type BatteryResult struct {
+	Present         bool     `json:"present"`
+	Status          string   `json:"status,omitempty"`
+	CapacityPercent *int     `json:"capacity_percent,omitempty"`
+	CycleCount      *int     `json:"cycle_count,omitempty"`
+	HealthPercent   *float64 `json:"health_percent,omitempty"`
+}
+
 var (
 	procStatPath      = "/proc/stat"
 	procMeminfoPath   = "/proc/meminfo"
@@ -136,6 +157,8 @@ var (
 	procUptimePath    = "/proc/uptime"
 	procCPUInfoPath   = "/proc/cpuinfo"
 	osReleasePath     = "/etc/os-release"
+	thermalRoot       = "/sys/class/thermal"
+	powerSupplyRoot   = "/sys/class/power_supply"
 )
 
 func (c *Collector) Collect(cfg vps.Config) (interface{}, error) {
@@ -191,6 +214,12 @@ func (c *Collector) Collect(cfg vps.Config) (interface{}, error) {
 	}
 	if host, err := collectHost(); err == nil {
 		res.Host = host
+	}
+	if thermal, err := collectThermal(); err == nil {
+		res.Thermal = thermal
+	}
+	if battery, err := collectBattery(); err == nil {
+		res.Battery = battery
 	}
 
 	return res, nil
@@ -720,4 +749,99 @@ func roundF(f float64, decimals int) float64 {
 		pow *= 10
 	}
 	return float64(int64(f*pow+0.5)) / pow
+}
+
+// collectThermal は /sys/class/thermal/thermal_zone*/{type,temp} を読む。
+// temp はミリ度。読めないゾーンは飛ばし、1つも読めなければエラーにして
+// 呼び出し側で thermal フィールド自体を省略させる（VPS 等では普通に無い）。
+func collectThermal() (*ThermalResult, error) {
+	entries, err := os.ReadDir(thermalRoot)
+	if err != nil {
+		return nil, err
+	}
+	res := &ThermalResult{}
+	for _, e := range entries {
+		if !strings.HasPrefix(e.Name(), "thermal_zone") {
+			continue
+		}
+		dir := filepath.Join(thermalRoot, e.Name())
+		zoneType := readSysfsString(filepath.Join(dir, "type"))
+		milli, ok := readSysfsInt(filepath.Join(dir, "temp"))
+		if zoneType == "" || !ok {
+			continue
+		}
+		tempC := roundF(float64(milli)/1000, 1)
+		res.Zones = append(res.Zones, ThermalZoneResult{Type: zoneType, TempC: tempC})
+		if zoneType == "x86_pkg_temp" {
+			v := tempC
+			res.CPUPackageTempC = &v
+		}
+	}
+	if len(res.Zones) == 0 {
+		return nil, fmt.Errorf("no thermal zones under %s", thermalRoot)
+	}
+	return res, nil
+}
+
+// collectBattery は /sys/class/power_supply の最初の Battery を読む。
+// バッテリーが無いホストではエラーにして battery フィールドを省略させる。
+// health_percent は charge_full/charge_full_design（無ければ energy_*）が
+// 両方読めて design > 0 のときだけ付ける。
+func collectBattery() (*BatteryResult, error) {
+	entries, err := os.ReadDir(powerSupplyRoot)
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range entries {
+		dir := filepath.Join(powerSupplyRoot, e.Name())
+		if readSysfsString(filepath.Join(dir, "type")) != "Battery" {
+			continue
+		}
+		res := &BatteryResult{
+			Present: true,
+			Status:  readSysfsString(filepath.Join(dir, "status")),
+		}
+		if v, ok := readSysfsInt(filepath.Join(dir, "capacity")); ok {
+			capacity := int(v)
+			res.CapacityPercent = &capacity
+		}
+		if v, ok := readSysfsInt(filepath.Join(dir, "cycle_count")); ok {
+			cycles := int(v)
+			res.CycleCount = &cycles
+		}
+		for _, pair := range [][2]string{
+			{"charge_full", "charge_full_design"},
+			{"energy_full", "energy_full_design"},
+		} {
+			full, okFull := readSysfsInt(filepath.Join(dir, pair[0]))
+			design, okDesign := readSysfsInt(filepath.Join(dir, pair[1]))
+			if okFull && okDesign && design > 0 {
+				health := roundF(float64(full)/float64(design)*100, 1)
+				res.HealthPercent = &health
+				break
+			}
+		}
+		return res, nil
+	}
+	return nil, fmt.Errorf("no battery under %s", powerSupplyRoot)
+}
+
+func readSysfsString(path string) string {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(data))
+}
+
+func readSysfsInt(path string) (int64, bool) {
+	s := readSysfsString(path)
+	if s == "" {
+		return 0, false
+	}
+	v, err := strconv.ParseInt(s, 10, 64)
+	if err != nil {
+		return 0, false
+	}
+	return v, true
 }

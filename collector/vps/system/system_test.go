@@ -97,6 +97,115 @@ func TestCollectNetworkErrors(t *testing.T) {
 	}
 }
 
+func TestCollectThermal(t *testing.T) {
+	dir := t.TempDir()
+	for zone, files := range map[string]map[string]string{
+		"thermal_zone0":   {"type": "BAT0\n", "temp": "31300\n"},
+		"thermal_zone1":   {"type": "x86_pkg_temp\n", "temp": "77000\n"},
+		"cooling_device0": {"type": "Processor\n"},
+	} {
+		zoneDir := filepath.Join(dir, zone)
+		if err := os.MkdirAll(zoneDir, 0700); err != nil {
+			t.Fatalf("mkdir %s: %v", zoneDir, err)
+		}
+		for name, body := range files {
+			mustWrite(t, filepath.Join(zoneDir, name), body)
+		}
+	}
+
+	old := thermalRoot
+	thermalRoot = dir
+	defer func() { thermalRoot = old }()
+
+	got, err := collectThermal()
+	if err != nil {
+		t.Fatalf("collectThermal() error = %v", err)
+	}
+	if len(got.Zones) != 2 {
+		t.Fatalf("len(zones) = %d, want 2: %+v", len(got.Zones), got.Zones)
+	}
+	if got.CPUPackageTempC == nil || *got.CPUPackageTempC != 77 {
+		t.Fatalf("cpu_package_temp_c = %v, want 77", got.CPUPackageTempC)
+	}
+	found := false
+	for _, z := range got.Zones {
+		if z.Type == "BAT0" && z.TempC == 31.3 {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("BAT0 zone 31.3 not found: %+v", got.Zones)
+	}
+}
+
+func TestCollectThermalMissingDir(t *testing.T) {
+	old := thermalRoot
+	thermalRoot = filepath.Join(t.TempDir(), "no-such-dir")
+	defer func() { thermalRoot = old }()
+
+	if _, err := collectThermal(); err == nil {
+		t.Fatal("collectThermal() with missing dir: want error, got nil")
+	}
+}
+
+func TestCollectBattery(t *testing.T) {
+	dir := t.TempDir()
+	for name, files := range map[string]map[string]string{
+		"ADP1": {"type": "Mains\n"},
+		"BAT0": {
+			"type": "Battery\n", "status": "Full\n", "capacity": "78\n",
+			"cycle_count": "276\n",
+			"charge_full": "5723000\n", "charge_full_design": "7150000\n",
+		},
+	} {
+		devDir := filepath.Join(dir, name)
+		if err := os.MkdirAll(devDir, 0700); err != nil {
+			t.Fatalf("mkdir %s: %v", devDir, err)
+		}
+		for file, body := range files {
+			mustWrite(t, filepath.Join(devDir, file), body)
+		}
+	}
+
+	old := powerSupplyRoot
+	powerSupplyRoot = dir
+	defer func() { powerSupplyRoot = old }()
+
+	got, err := collectBattery()
+	if err != nil {
+		t.Fatalf("collectBattery() error = %v", err)
+	}
+	if !got.Present || got.Status != "Full" {
+		t.Fatalf("unexpected battery: %+v", got)
+	}
+	if got.CapacityPercent == nil || *got.CapacityPercent != 78 {
+		t.Fatalf("capacity_percent = %v, want 78", got.CapacityPercent)
+	}
+	if got.CycleCount == nil || *got.CycleCount != 276 {
+		t.Fatalf("cycle_count = %v, want 276", got.CycleCount)
+	}
+	if got.HealthPercent == nil || *got.HealthPercent != 80.0 {
+		t.Fatalf("health_percent = %v, want 80.0", got.HealthPercent)
+	}
+}
+
+func TestCollectBatteryNoBattery(t *testing.T) {
+	dir := t.TempDir()
+	devDir := filepath.Join(dir, "ADP1")
+	if err := os.MkdirAll(devDir, 0700); err != nil {
+		t.Fatalf("mkdir %s: %v", devDir, err)
+	}
+	mustWrite(t, filepath.Join(devDir, "type"), "Mains\n")
+
+	old := powerSupplyRoot
+	powerSupplyRoot = dir
+	defer func() { powerSupplyRoot = old }()
+
+	if _, err := collectBattery(); err == nil {
+		t.Fatal("collectBattery() without battery: want error, got nil")
+	}
+}
+
 func mustWrite(t *testing.T, path, body string) {
 	t.Helper()
 	if err := os.WriteFile(path, []byte(body), 0600); err != nil {
