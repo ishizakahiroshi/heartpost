@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/ishizakahiroshi/heartpost/liveness"
 )
 
 // 保存レイアウト（データディレクトリ配下）
@@ -29,15 +31,17 @@ const (
 
 // NotifyState は「その agent についてどちらの遷移を通知済みか」を表す。
 // 永続化されるので、monitor を再起動しても通知済みの欠報が再通知されない。
-type NotifyState string
+//
+// 判定の計算（liveness）と同じ型の別名で、保存される文字列も同じ。
+type NotifyState = liveness.Notified
 
 const (
 	// NotifyNone はまだ一度も遷移を通知していない状態。
-	NotifyNone NotifyState = ""
+	NotifyNone = liveness.NotifiedNone
 	// NotifyDown は欠報を通知済み。復帰するまで再通知しない。
-	NotifyDown NotifyState = "down"
+	NotifyDown = liveness.NotifiedDown
 	// NotifyUp は復帰を通知済み。次に欠報するまで再通知しない。
-	NotifyUp NotifyState = "up"
+	NotifyUp = liveness.NotifiedUp
 )
 
 // agentIDPattern は agent_id に許す文字種。

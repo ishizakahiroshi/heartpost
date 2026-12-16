@@ -4,6 +4,23 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.7] - 2026-12-16
+
+### Added
+
+- `liveness` package: the monitor's down / recovered decision as a calculation with no state
+  and no I/O, so another receiver can apply the same rule without importing the monitor's
+  HTTP handlers, store and UI. `liveness.Decide` takes the last report time, the threshold,
+  the start of the current outage, the transition already notified and the current time; it
+  returns whether the agent is down, since when, and which notice is due (none / down /
+  recovered). `liveness.After` returns the notified value to keep once a notice was delivered.
+
+### Changed
+
+- `core/receiver`: `Checker.Check` calls `liveness.Decide`, and `NotifyState` is now an alias
+  of `liveness.Notified`. When the monitor notifies and what it stores (`"down"` / `"up"`) are
+  unchanged.
+
 ## [0.3.6] - 2026-12-02
 
 ### Added

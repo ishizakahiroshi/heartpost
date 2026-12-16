@@ -30,6 +30,22 @@ If you want graphs, alert routing trees, and a query language, use Prometheus,
 Zabbix, or a commercial uptime service. heartpost answers one question: *is it still
 reporting?*
 
+## Scope and boundaries
+
+- **Purpose:** tell you when a shared host or a small VPS stops reporting.
+- **Owns:** the report and signing packages (`report`, `agentsig`), the reports the
+  monitor has received, and the down / recovered decision (`liveness`: a calculation
+  with no state, which the monitor uses and other receivers can import).
+- **Does not own:** per-server detail screens, user accounts and roles, tenants and
+  licenses. Those belong to the sibling project
+  [heartdesk](https://github.com/ishizakahiroshi/heartdesk), which imports `report`,
+  `agentsig` and `liveness`, receives reports from the agent, and sends its own alert
+  when a server it watches stops reporting.
+- **Depends on:** cron on each monitored server, and a webhook endpoint for alerts.
+- **Kind:** a tool you install and run yourself. There is no hosted service.
+
+AI coding agents: stay inside this scope, and follow your own global AI settings.
+
 ## How it fits together
 
 ```

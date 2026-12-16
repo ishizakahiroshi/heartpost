@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/ishizakahiroshi/heartpost/core/notify"
+	"github.com/ishizakahiroshi/heartpost/liveness"
 )
 
 // DefaultIntervalMultiplier は cron の実行間隔から既定のしきい値を出すときの倍率。
@@ -75,29 +76,30 @@ func (c *Checker) Check(ctx context.Context, now time.Time) []notify.Event {
 	for _, st := range c.store.States() {
 		th := c.thresholds.For(st.AgentID)
 
+		// 判定の計算は liveness に 1 つだけ置く（ほかの受け手も同じ計算を使う）。
 		// last_seen がゼロ値（1 通も受け取っていない）の agent は判定しない。
 		// monitor を建てたばかりの時刻を起点に、まだ設定していない agent が
 		// 一斉に欠報になるのを避ける。
-		if st.LastSeen.IsZero() {
+		res := liveness.Decide(liveness.Input{
+			LastSeen:  st.LastSeen,
+			Threshold: th,
+			DownSince: st.DownSince,
+			Notified:  st.Notified,
+			Now:       now,
+		})
+		if !res.Judged {
 			continue
 		}
 
-		silence := now.Sub(st.LastSeen)
-		down := silence > th
-
-		downSince := st.DownSince
-		if down && downSince.IsZero() {
-			downSince = now
-		}
-		if !down {
-			downSince = time.Time{}
-		}
+		silence := res.Silence
+		down := res.Down
+		downSince := res.DownSince
 
 		notified := st.Notified
 		var ev *notify.Event
 
-		switch {
-		case down && notified != NotifyDown:
+		switch res.Notify {
+		case liveness.KindDown:
 			ev = &notify.Event{
 				Kind:             notify.KindDown,
 				AgentID:          st.AgentID,
@@ -108,7 +110,7 @@ func (c *Checker) Check(ctx context.Context, now time.Time) []notify.Event {
 				OccurredAt:       now,
 				Text:             notify.FormatText(notify.KindDown, st.Label(), silence, th),
 			}
-		case !down && notified == NotifyDown:
+		case liveness.KindRecovered:
 			ev = &notify.Event{
 				Kind:             notify.KindRecovered,
 				AgentID:          st.AgentID,
@@ -130,11 +132,7 @@ func (c *Checker) Check(ctx context.Context, now time.Time) []notify.Event {
 				}
 				continue
 			}
-			if ev.Kind == notify.KindDown {
-				notified = NotifyDown
-			} else {
-				notified = NotifyUp
-			}
+			notified = liveness.After(notified, res.Notify)
 			sent = append(sent, *ev)
 		}
 
