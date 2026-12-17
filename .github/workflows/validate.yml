@@ -78,7 +78,7 @@ jobs:
           go-version-file: go.mod
           cache: true
       - name: Run govulncheck
-        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 
   gosec:
     runs-on: ubuntu-latest
@@ -89,7 +89,7 @@ jobs:
           go-version-file: go.mod
           cache: true
       - name: Run gosec (high/high)
-        run: go run github.com/securego/gosec/v2/cmd/gosec@latest -quiet -severity high -confidence high ./...
+        run: go run github.com/securego/gosec/v2/cmd/gosec@v2.30.0 -quiet -severity high -confidence high ./...
 
   staticcheck:
     runs-on: ubuntu-latest
@@ -100,7 +100,7 @@ jobs:
           go-version-file: go.mod
           cache: true
       - name: Run staticcheck
-        run: go run honnef.co/go/tools/cmd/staticcheck@latest ./...
+        run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
 
   claude-md:
     runs-on: ubuntu-latest
@@ -108,7 +108,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "20"
+          node-version: "24"
       - name: Check CLAUDE.md stays an index
         run: node scripts/check-claude-md.mjs
       - name: Check workflow supply-chain pins

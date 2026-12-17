@@ -4,6 +4,8 @@
 // - release.yml does not run actions that fetch tools from a moving branch at run time;
 //   syft is installed from a fixed version with a fixed sha256, like GoReleaser.
 // - Dependabot watches the github-actions ecosystem so the pins get update PRs.
+// - `go run` / `go install` in a workflow name a fixed tool version (vX.Y.Z), never @latest
+//   or a branch, so CI does not run whatever upstream released since the last change.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
@@ -54,6 +56,51 @@ for (const file of workflowFiles) {
       .filter(({ ref }) => !/^[\w.-]+\/[\w.-]+(?:\/[\w./-]+)?@[0-9a-f]{40}$/.test(ref))
       .map(({ ref, line }) => `${file}:${line} ${ref}`);
     assert.deepEqual(bad, [], 'actions must be pinned by commit SHA');
+  });
+}
+
+// Returns every package@version argument of `go run` / `go install` (comment lines skipped).
+function goToolRefs(text) {
+  const out = [];
+  text.split(/\r?\n/).forEach((line, i) => {
+    if (/^\s*#/.test(line)) return;
+    const m = line.match(/\bgo\s+(?:run|install)\s+(.*)$/);
+    if (!m) return;
+    for (const arg of m[1].split(/\s+/)) {
+      const at = arg.lastIndexOf('@');
+      if (at > 0 && !arg.startsWith('-')) out.push({ ref: arg, version: arg.slice(at + 1), line: i + 1 });
+    }
+  });
+  return out;
+}
+
+const fixedGoVersion = /^v\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?$/;
+
+test('goToolRefs finds go run / go install versions, including @latest', () => {
+  const sample = [
+    '      - run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...',
+    '        run: go install example.com/tool/cmd/tool@v1.2.3',
+    '        run: go run ./cmd/local -flag=a@b',
+    '        # go run example.com/commented@latest',
+  ].join('\n');
+  assert.deepEqual(
+    goToolRefs(sample).map(({ ref, version, line }) => [ref, version, line]),
+    [
+      ['golang.org/x/vuln/cmd/govulncheck@latest', 'latest', 1],
+      ['example.com/tool/cmd/tool@v1.2.3', 'v1.2.3', 2],
+    ],
+  );
+  assert.equal(fixedGoVersion.test('latest'), false);
+  assert.equal(fixedGoVersion.test('master'), false);
+  assert.equal(fixedGoVersion.test('v2.30.0'), true);
+});
+
+for (const file of workflowFiles) {
+  test(`${file}: go run / go install name a fixed version, not @latest`, () => {
+    const bad = goToolRefs(read(file))
+      .filter(({ version }) => !fixedGoVersion.test(version))
+      .map(({ ref, line }) => `${file}:${line} ${ref}`);
+    assert.deepEqual(bad, [], 'go run / go install in workflows must name a vX.Y.Z version');
   });
 }
 
