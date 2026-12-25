@@ -15,7 +15,7 @@
 # Must be unique across every server reporting to the same monitor. The monitor
 # identifies a machine by this, so changing it later looks like a new server
 # appearing and the old one going silent.
-id = "web01"
+id = "web-01"
 # Free text, shown in the monitor's list.
 label = "example.net shared hosting"
 # "rental" for shared hosting, "vps" for a Linux VPS.
