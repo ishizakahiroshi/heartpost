@@ -3,6 +3,7 @@ package receiver
 import (
 	"context"
 	"errors"
+	"os"
 	"sync"
 	"testing"
 	"time"
@@ -81,6 +82,10 @@ func TestLivenessNotifiesOnceOnDownAndOnceOnRecovery(t *testing.T) {
 	// 復帰: レポートが届いたら復帰通知が 1 回。
 	resume := base.Add(130 * time.Minute)
 	report1(t, store, testAgentID, resume)
+	// 遅れて処理した tick は、受信より前の時刻で復帰を通知しない。
+	if got := checker.Check(ctx, resume.Add(-time.Second)); len(got) != 0 {
+		t.Fatalf("recovered before receipt: %+v", got)
+	}
 	got = checker.Check(ctx, resume.Add(time.Minute))
 	if len(got) != 1 || got[0].Kind != notify.KindRecovered {
 		t.Fatalf("recovery check: %+v", got)
@@ -231,5 +236,96 @@ func TestLivenessPerAgentThreshold(t *testing.T) {
 	got := checker.Check(context.Background(), base.Add(time.Hour))
 	if len(got) != 1 || got[0].AgentID != "web-01" {
 		t.Fatalf("only web-01 should be down: %+v", got)
+	}
+}
+
+func TestLivenessKeepsLatestReceipt(t *testing.T) {
+	store, err := NewStore(t.TempDir(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	latest := time.Date(2026, 3, 1, 9, 0, 2, 0, time.UTC)
+	report1(t, store, testAgentID, latest)
+	// 先に受信したリクエストの保存が後から完了した。
+	report1(t, store, testAgentID, latest.Add(-2*time.Second))
+	checker := NewChecker(store, Thresholds{}, &fakeNotifier{})
+	at := latest.Add(15 * time.Minute)
+	if got := checker.Check(t.Context(), at); len(got) != 0 {
+		t.Fatalf("early down: %+v", got)
+	}
+	if got := checker.Check(t.Context(), at.Add(time.Nanosecond)); len(got) != 1 || got[0].Kind != notify.KindDown || !got[0].LastSeen.Equal(latest) {
+		t.Fatalf("down after threshold: %+v", got)
+	}
+}
+
+func TestLivenessOutOfOrderReceiptSurvivesRestart(t *testing.T) {
+	dir := t.TempDir()
+	store, err := NewStore(dir, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 3, 1, 9, 0, 2, 0, time.UTC)
+	appendAt := func(at time.Time, label string) {
+		t.Helper()
+		if err := store.Append(Record{
+			AgentID: testAgentID, AgentLabel: label,
+			ReceivedAt: at.Format(time.RFC3339), ReportedAt: at.Format(time.RFC3339),
+		}, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	appendAt(now, "new")
+	appendAt(now.Add(-2*time.Second), "old")
+	check := func() {
+		t.Helper()
+		s := store.States()[0]
+		if s.AgentLabel != "new" || !s.LastSeen.Equal(now) || s.ReportedAt != now.Format(time.RFC3339) {
+			t.Fatalf("最新の受信が保持されなかった: %s %s", s.AgentLabel, s.LastSeen)
+		}
+	}
+	check()
+	store, err = NewStore(dir, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check()
+}
+
+func TestLivenessRetriesStateSaveWithoutRenotifying(t *testing.T) {
+	dir := t.TempDir()
+	store, err := NewStore(dir, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := time.Date(2026, 3, 1, 9, 0, 0, 0, time.UTC)
+	report1(t, store, testAgentID, base)
+	for i, kind := range []notify.Kind{notify.KindDown, notify.KindRecovered} {
+		fake := &fakeNotifier{}
+		now := base.Add(time.Duration(20+5*i) * time.Minute)
+		if kind == notify.KindRecovered {
+			report1(t, store, testAgentID, now)
+		}
+		checker := NewChecker(store, Thresholds{}, fake)
+		checker.SetLogf(func(string, ...any) {})
+		// 通知は成功し、state.json の一時ファイルだけが書けない。
+		tmp := store.statePath() + ".tmp"
+		if err := os.Mkdir(tmp, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if got := checker.Check(t.Context(), now); len(got) != 1 || got[0].Kind != kind {
+			t.Fatalf("first %s: %+v", kind, got)
+		}
+		if err := os.Remove(tmp); err != nil {
+			t.Fatal(err)
+		}
+		checker.Check(t.Context(), now.Add(time.Minute))
+		store, err = NewStore(dir, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		NewChecker(store, Thresholds{}, fake).Check(t.Context(), now.Add(2*time.Minute))
+		if got := fake.kinds(); len(got) != 1 {
+			t.Errorf("after restart: %v, want only %s", got, kind)
+		}
 	}
 }

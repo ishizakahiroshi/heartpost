@@ -123,6 +123,8 @@ type Store struct {
 	// configured は SetConfiguredAgents で受けた agent_id → 設定の表示名。
 	// nil なら設定を受けていない（全 agent を扱う）。永続化しない。
 	configured map[string]string
+	// 通知後に保存できなかった状態は、通知を繰り返さず次の判定で書き直す。
+	livenessSavePending bool
 }
 
 // NewStore は dir 配下に保存する Store を作る。既存の state.json があれば読み込む。
@@ -213,11 +215,14 @@ func (s *Store) Append(rec Record, now time.Time) error {
 		st = &AgentState{AgentID: rec.AgentID}
 		s.states[rec.AgentID] = st
 	}
-	st.AgentLabel = rec.AgentLabel
-	st.AgentType = rec.AgentType
-	st.LastSeen = now
-	st.ReportedAt = rec.ReportedAt
-	applySummary(st, rec.Collectors)
+	// 遅れて保存された古い報告も履歴には残し、最新の表示と判定は戻さない。
+	if !now.Before(st.LastSeen) {
+		st.AgentLabel = rec.AgentLabel
+		st.AgentType = rec.AgentType
+		st.LastSeen = now
+		st.ReportedAt = rec.ReportedAt
+		applySummary(st, rec.Collectors)
+	}
 
 	if err := s.saveStateLocked(); err != nil {
 		return err
@@ -274,6 +279,16 @@ func (s *Store) SetLiveness(agentID string, down bool, downSince time.Time, noti
 	st.Down = down
 	st.DownSince = downSince
 	st.Notified = notified
+	s.livenessSavePending = true
+	return s.saveStateLocked()
+}
+
+func (s *Store) retryLivenessSave() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.livenessSavePending {
+		return nil
+	}
 	return s.saveStateLocked()
 }
 
@@ -329,6 +344,7 @@ func (s *Store) saveStateLocked() error {
 		_ = os.Remove(tmp)
 		return fmt.Errorf("receiver: replace state: %w", err)
 	}
+	s.livenessSavePending = false
 	return nil
 }
 

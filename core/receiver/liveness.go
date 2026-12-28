@@ -72,8 +72,15 @@ func (c *Checker) printf(format string, args ...any) {
 // 送れなかったものを送れたことにすると、その欠報は永久に誰にも届かない。
 func (c *Checker) Check(ctx context.Context, now time.Time) []notify.Event {
 	var sent []notify.Event
+	if err := c.store.retryLivenessSave(); err != nil {
+		c.printf("heartpost: state save retry failed: %v", err)
+	}
 
 	for _, st := range c.store.States() {
+		if now.Before(st.LastSeen) {
+			// 判定時刻より後の受信は、次の判定で扱う。
+			continue
+		}
 		th := c.thresholds.For(st.AgentID)
 
 		// 判定の計算は liveness に 1 つだけ置く（ほかの受け手も同じ計算を使う）。
@@ -158,8 +165,9 @@ func (c *Checker) Run(ctx context.Context, interval time.Duration) {
 		select {
 		case <-ctx.Done():
 			return
-		case now := <-t.C:
-			c.Check(ctx, now)
+		case <-t.C:
+			// 通知に時間がかかっても、古い tick の時刻で判定しない。
+			c.Check(ctx, time.Now())
 		}
 	}
 }
